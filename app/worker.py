@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import re
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import ceil
 from pathlib import Path
@@ -22,6 +23,11 @@ Produce two clean, independent editions for every field:
 If the source has only one language, accurately translate it to create the other edition. Do not
 copy Hindi into English fields or English into Hindi fields, except unavoidable universally-used
 symbols, numbers, formulae, chemical symbols, and proper nouns.
+Write a detailed, self-contained explanation for every question in both languages, even where the
+source explanation is short. Each explanation must state the key concept, work through the
+reasoning or calculation step by step, establish why the selected option is correct, and where
+useful explain the most likely misconception. Aim for 80–140 words per language; use natural,
+properly formed Unicode Hindi/English, never character-by-character OCR fragments.
 For every diagram/chart/table/figure used by a question, give its page number and a normalized
 bbox [left, top, right, bottom] in the range 0..1000; use an empty array when absent.
 Never invent an answer or explanation. If either is unavailable, use an empty string."""
@@ -74,10 +80,20 @@ def extract_chunk(key: str, chunk_path: Path, page_offset: int) -> dict:
         try:
             response = client.models.generate_content(
                 model=model, contents=[uploaded, SYSTEM_PROMPT],
-                config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0),
+                config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384),
             )
             candidate = json.loads(response.text)
             if isinstance(candidate.get("questions"), list):
+                # Canonical Unicode prevents broken Devanagari matra/conjunct sequences in PDF renderers.
+                def normalize(value):
+                    if isinstance(value, str):
+                        return unicodedata.normalize("NFC", value.strip())
+                    if isinstance(value, list):
+                        return [normalize(item) for item in value]
+                    if isinstance(value, dict):
+                        return {name: normalize(item) for name, item in value.items()}
+                    return value
+                candidate = normalize(candidate)
                 for question in candidate["questions"]:
                     for visual in question.get("visuals", []):
                         visual["page"] += page_offset
