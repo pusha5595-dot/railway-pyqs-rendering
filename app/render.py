@@ -19,6 +19,7 @@ def localized_questions(data: dict, language: str):
             "options": [{"label": option["label"], "text": option[language]} for option in raw["options"]],
             "answer_label": raw["answer_label"],
             "explanation": raw[f"{language}_explanation"],
+            "exam_name": data.get(f"exam_name_{language}") or ("Practice Questions" if language == "english" else "अभ्यास प्रश्न"),
             "visual_assets": raw.get("visual_assets", []),
         }
 
@@ -39,6 +40,8 @@ def render_docx(questions: list[dict], language: str, destination: Path, title: 
     document.add_heading(title, level=0)
     for item in questions:
         document.add_heading(f"{item['number']}. {item['question']}", level=2)
+        exam_label = "परीक्षा" if language == "hindi" else "Exam"
+        document.add_paragraph(f"{exam_label}: {item['exam_name']}")
         for visual in item["visual_assets"]:
             # DOCX receives a rasterized rendition, but only from the newly created SVG—not the input PDF.
             svg = Path(visual)
