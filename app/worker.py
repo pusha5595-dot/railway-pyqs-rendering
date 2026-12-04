@@ -154,8 +154,17 @@ def extract(pdf_path: Path) -> dict:
         for future in as_completed(futures):
             candidates.append(future.result())
 
+    def has_content(value):
+        if isinstance(value, str):
+            return bool(value.strip())
+        if isinstance(value, dict):
+            return any(has_content(item) for item in value.values())
+        if isinstance(value, list):
+            return any(has_content(item) for item in value)
+        return bool(value)
+
     def completeness(question):
-        return sum(bool(question.get(field, "").strip()) for field in ("english_question", "hindi_question", "english_explanation", "hindi_explanation")) + len(question.get("options", []))
+        return sum(has_content(question.get(field)) for field in ("english_question", "hindi_question", "english_explanation", "hindi_explanation")) + len(question.get("options", []))
 
     merged = {}
     for candidate in candidates:
