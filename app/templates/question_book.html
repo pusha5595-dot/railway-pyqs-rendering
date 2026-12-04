@@ -21,6 +21,9 @@
   .answer { font-weight: 800; margin: 2mm 0; color:#374151; }
   .solution { background: #eee8ff; border-left: 4px solid #8044e5; border-radius: 3mm; padding: 4mm; line-height: 1.45; }
   .solution strong { color:#6335c9; }
+  .solution-section { margin-top: 2mm; }
+  .solution-section:first-child { margin-top: 0; }
+  .solution-section p { margin: .5mm 0 0; }
 </style>
 </head>
 <body>
@@ -31,13 +34,15 @@
   {% endif %}
   <article class="card">
     <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ q.question }}</span></div>
-    {% if q.exam_name %}<div class="exam">Exam: {{ q.exam_name }}</div>{% endif %}
+    {% if q.exam_name %}<div class="exam">Exam: {{ q.exam_name }}{% if q.exam_date %} · Date: {{ q.exam_date }}{% endif %}{% if q.exam_shift %} · Shift: {{ q.exam_shift }}{% endif %}</div>{% endif %}
     {% for asset in q.visual_assets %}<img class="visual" src="{{ asset }}" alt="Question diagram">{% endfor %}
     <div class="options">
       {% for option in q.options %}<div class="option"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
     </div>
     <div class="answer">{% if language == 'hindi' %}उत्तर: विकल्प{% else %}Answer: Option{% endif %} ({{ q.answer_label }})</div>
-    <div class="solution"><strong>{% if language == 'hindi' %}💡 समाधान{% else %}💡 Solution{% endif %}</strong><br>{{ q.explanation }}</div>
+    {% if q.solution_sections %}<div class="solution"><strong>{% if language == 'hindi' %}💡 समाधान{% else %}💡 Solution{% endif %}</strong>
+      {% for section in q.solution_sections %}<div class="solution-section"><strong>{{ section.label }}:</strong><p>{{ section.text }}</p></div>{% endfor %}
+    </div>{% endif %}
   </article>
   {% endfor %}
 </body>
