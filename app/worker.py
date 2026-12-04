@@ -14,20 +14,29 @@ from google import genai
 from google.genai import types
 
 SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
-Return JSON only, matching the schema. Preserve English and Hindi separately when both exist.
+Return JSON only, matching the schema. Identify the exam name from the visible document header;
+never use the uploaded filename, a URL, or a source attribution as the exam name.
+Produce two clean, independent editions for every field:
+- english_question, each option.english, and english_explanation must contain English only.
+- hindi_question, each option.hindi, and hindi_explanation must contain Hindi only.
+If the source has only one language, accurately translate it to create the other edition. Do not
+copy Hindi into English fields or English into Hindi fields, except unavoidable universally-used
+symbols, numbers, formulae, chemical symbols, and proper nouns.
 For every diagram/chart/table/figure used by a question, give its page number and a normalized
 bbox [left, top, right, bottom] in the range 0..1000; use an empty array when absent.
 Never invent an answer or explanation. If either is unavailable, use an empty string."""
 
 SCHEMA = {
-    "type": "object", "properties": {"questions": {"type": "array", "items": {
+    "type": "object", "properties": {
+        "exam_name_english": {"type": "string"}, "exam_name_hindi": {"type": "string"},
+        "questions": {"type": "array", "items": {
         "type": "object", "properties": {
             "number": {"type": "integer"}, "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
             "options": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "english": {"type": "string"}, "hindi": {"type": "string"}}, "required": ["label", "english", "hindi"]}},
             "answer_label": {"type": "string"}, "english_explanation": {"type": "string"}, "hindi_explanation": {"type": "string"},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
         }, "required": ["number", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
-    }}}, "required": ["questions"]
+    }}}, "required": ["exam_name_english", "exam_name_hindi", "questions"]
 }
 
 
@@ -110,7 +119,15 @@ def extract(pdf_path: Path) -> dict:
             number = question.get("number")
             if isinstance(number, int) and (number not in merged or completeness(question) > completeness(merged[number])):
                 merged[number] = question
-    return {"questions": [merged[number] for number in sorted(merged)]}
+    # Choose the first non-empty document-level title returned by the page batches.
+    def title(field, fallback):
+        return next((item.get(field, "").strip() for item in candidates if item.get(field, "").strip()), fallback)
+
+    return {
+        "exam_name_english": title("exam_name_english", "Practice Questions"),
+        "exam_name_hindi": title("exam_name_hindi", "अभ्यास प्रश्न"),
+        "questions": [merged[number] for number in sorted(merged)],
+    }
 
 
 SVG_PROMPT = """Redraw this exam diagram as a precise, clean, standalone SVG.
