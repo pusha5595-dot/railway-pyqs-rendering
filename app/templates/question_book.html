@@ -11,6 +11,7 @@
   .question { display: flex; gap: 4mm; font-weight: 700; font-size: 12pt; line-height: 1.52; }
   .question-text { flex: 1; min-width: 0; }
   .exam { color: #6e43dc; font-size: 8.5pt; font-weight: 700; margin: 2.5mm 0 3mm 15mm; }
+  .chapter { background: #edf7ff; border-left: 4px solid #079bc7; color: #075b79; font-size: 11pt; font-weight: 800; padding: 3mm 4mm; margin: 0 0 5mm; border-radius: 2mm; break-after: avoid; }
   .number { background: linear-gradient(135deg,#8247ee,#5c32cd); color: white; min-width: 11mm; height: 11mm; padding-top: 1.5mm; border-radius: 4mm; text-align: center; line-height: 1.2; }
   .visual { display: block; max-width: 95%; max-height: 80mm; margin: 4mm auto; }
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 5mm 0; }
@@ -25,9 +26,12 @@
 <body>
   <div class="masthead">{{ title }}</div>
   {% for q in questions %}
+  {% if q.chapter and (loop.first or q.chapter != loop.previtem.chapter) %}
+  <div class="chapter">{% if language == 'hindi' %}अध्याय:{% else %}Chapter:{% endif %} {{ q.chapter }}</div>
+  {% endif %}
   <article class="card">
     <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ q.question }}</span></div>
-    <div class="exam">{% if language == 'hindi' %}परीक्षा:{% else %}Exam:{% endif %} {{ q.exam_name }}</div>
+    {% if q.exam_name %}<div class="exam">Exam: {{ q.exam_name }}</div>{% endif %}
     {% for asset in q.visual_assets %}<img class="visual" src="{{ asset }}" alt="Question diagram">{% endfor %}
     <div class="options">
       {% for option in q.options %}<div class="option"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
