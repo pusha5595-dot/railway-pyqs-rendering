@@ -1,76 +1,182 @@
-import json, os, re, sys
+"""GitHub Actions job: download, extract structured questions, then render four files."""
+import json
+import os
+import sys
+import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from math import ceil
 from pathlib import Path
 from xml.etree import ElementTree
-import fitz, httpx
+
+import fitz
+import httpx
 from google import genai
 from google.genai import types
 
-PROMPT = '''Extract all multiple-choice questions from this PDF. Return JSON only. Preserve English and Hindi separately. Include question number, English/Hindi question, options (label/English/Hindi), answer_label, English/Hindi explanation, and visuals. A visual is {page: 1-based page number, bbox: [left,top,right,bottom]}; bbox coordinates are normalized 0..1000. Never mention the input filename, URL, source, or attribution.'''
-SCHEMA = {"type":"object","properties":{"questions":{"type":"array","items":{"type":"object","properties":{"number":{"type":"integer"},"english_question":{"type":"string"},"hindi_question":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"english":{"type":"string"},"hindi":{"type":"string"}},"required":["label","english","hindi"]}},"answer_label":{"type":"string"},"english_explanation":{"type":"string"},"hindi_explanation":{"type":"string"},"visuals":{"type":"array","items":{"type":"object","properties":{"page":{"type":"integer"},"bbox":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}},"required":["page","bbox"]}}},"required":["number","english_question","hindi_question","options","answer_label","english_explanation","hindi_explanation","visuals"]}}},"required":["questions"]}
-SVG_PROMPT = '''Redraw this exam diagram as a precise standalone SVG. Keep labels, lines, arrows, axes, numbers, tables and geometry. Return SVG markup only; no Markdown, external link, script, source filename, URL, watermark or attribution.'''
+SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
+Return JSON only, matching the schema. Preserve English and Hindi separately when both exist.
+For every diagram/chart/table/figure used by a question, give its page number and a normalized
+bbox [left, top, right, bottom] in the range 0..1000; use an empty array when absent.
+Never invent an answer or explanation. If either is unavailable, use an empty string."""
 
-def keys(): return [os.environ[f"GEMINI_API_KEY_{i}"] for i in range(1,5) if os.getenv(f"GEMINI_API_KEY_{i}")]
-def models(client):
-    found=[]
+SCHEMA = {
+    "type": "object", "properties": {"questions": {"type": "array", "items": {
+        "type": "object", "properties": {
+            "number": {"type": "integer"}, "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
+            "options": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "english": {"type": "string"}, "hindi": {"type": "string"}}, "required": ["label", "english", "hindi"]}},
+            "answer_label": {"type": "string"}, "english_explanation": {"type": "string"}, "hindi_explanation": {"type": "string"},
+            "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
+        }, "required": ["number", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
+    }}}, "required": ["questions"]
+}
+
+
+def gemini_keys():
+    return [os.environ[f"GEMINI_API_KEY_{index}"] for index in range(1, 5) if os.getenv(f"GEMINI_API_KEY_{index}")]
+
+
+def available_models(client) -> list[str]:
+    """Use every account-visible model that advertises generateContent, not a hard-coded model list."""
+    models = []
     for model in client.models.list():
-        actions=getattr(model,"supported_actions",[]) or getattr(model,"supported_generation_methods",[]) or []
-        if "generateContent" in actions: found.append(model.name.removeprefix("models/"))
-    return sorted(set(found), key=lambda n:("gemini" not in n.lower(), "flash" not in n.lower(), n))
-def score(q): return sum(bool(q.get(x,"" ).strip()) for x in ("english_question","hindi_question","english_explanation","hindi_explanation"))+len(q.get("options",[]))
+        actions = getattr(model, "supported_actions", []) or getattr(model, "supported_generation_methods", []) or []
+        if "generateContent" in actions:
+            models.append(model.name.removeprefix("models/"))
+    # Prefer document-capable Gemini models first; others remain fallbacks and are attempted too.
+    return sorted(set(models), key=lambda name: ("gemini" not in name.lower(), "flash" not in name.lower(), name))
 
-def extract(pdf):
-    candidates=[]; last=None
-    for key in keys():
-        client=genai.Client(api_key=key)
-        try: uploaded=client.files.upload(file=str(pdf)); available=models(client)
-        except Exception as e: last=e; continue
-        for model in available:
-            try:
-                response=client.models.generate_content(model=model,contents=[uploaded,PROMPT],config=types.GenerateContentConfig(response_mime_type="application/json",response_json_schema=SCHEMA,temperature=0))
-                data=json.loads(response.text)
-                if isinstance(data.get("questions"),list): candidates.append(data)
-            except Exception as e: last=e
-    if not candidates: raise RuntimeError(f"All Gemini models/keys failed: {last}")
-    merged={}
-    for data in candidates:
-        for q in data["questions"]:
-            if isinstance(q.get("number"),int) and (q["number"] not in merged or score(q)>score(merged[q["number"]])): merged[q["number"]]=q
-    return {"questions":[merged[n] for n in sorted(merged)]}
 
-def safe_svg(text):
-    value=re.sub(r"^```(?:svg|xml)?\\s*|\\s*```$","",text.strip(),flags=re.I)
-    if not value.startswith("<svg") or re.search(r"<(?:script|foreignObject)\\b|(?:href|src)=[\"'](?:https?:|//)",value,re.I): raise ValueError("Unsafe SVG")
-    ElementTree.fromstring(value); return value
+def model_attempts():
+    """Yield every usable key/model pair. An unavailable or quota-limited model simply falls through."""
+    for key in gemini_keys():
+        client = genai.Client(api_key=key)
+        try:
+            for model in available_models(client):
+                yield client, model
+        except Exception:
+            continue
 
-def redraw(pdf,data,assets):
-    assets.mkdir(parents=True,exist_ok=True); source=fitz.open(pdf)
-    for q in data["questions"]:
-        q["visual_assets"]=[]
-        for i,v in enumerate(q["visuals"]):
-            if not 0 <= v["page"]-1 < len(source): continue
-            page=source[v["page"]-1]; l,t,r,b=v["bbox"]; rect=page.rect; clip=fitz.Rect(rect.width*l/1000,rect.height*t/1000,rect.width*r/1000,rect.height*b/1000)
-            if clip.is_empty: continue
-            reference=assets/f"q{q['number']}-{i}-reference.png"; page.get_pixmap(matrix=fitz.Matrix(2,2),clip=clip,alpha=False).save(reference)
-            output=assets/f"q{q['number']}-{i}.svg"; done=False
-            for key in keys():
-                client=genai.Client(api_key=key)
-                for model in models(client):
-                    try:
-                        image=types.Part.from_bytes(data=reference.read_bytes(),mime_type="image/png")
-                        output.write_text(safe_svg(client.models.generate_content(model=model,contents=[SVG_PROMPT,image]).text),encoding="utf-8")
-                        q["visual_assets"].append(str(output)); done=True; break
-                    except Exception: pass
-                if done: break
-            reference.unlink(missing_ok=True)
-            if not done: raise RuntimeError(f"SVG redraw failed for question {q['number']}")
+
+def extract_chunk(key: str, chunk_path: Path, page_offset: int) -> dict:
+    """A key processes one short page batch; other account-visible models are fallbacks."""
+    client, last_error = genai.Client(api_key=key), None
+    uploaded = client.files.upload(file=str(chunk_path))
+    for model in available_models(client):
+        try:
+            response = client.models.generate_content(
+                model=model, contents=[uploaded, SYSTEM_PROMPT],
+                config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0),
+            )
+            candidate = json.loads(response.text)
+            if isinstance(candidate.get("questions"), list):
+                for question in candidate["questions"]:
+                    for visual in question.get("visuals", []):
+                        visual["page"] += page_offset
+                return candidate
+        except Exception as error:
+            last_error = error
+    raise RuntimeError(f"Batch {chunk_path.name} failed: {last_error}")
+
+
+def extract(pdf_path: Path) -> dict:
+    """Split the PDF across the four keys so document extraction happens in parallel."""
+    keys = gemini_keys()
+    if not keys:
+        raise RuntimeError("No Gemini API keys configured")
+    source = fitz.open(pdf_path)
+    chunks_dir = Path("work/chunks")
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    pages_per_chunk = ceil(len(source) / len(keys))
+    chunks = []
+    for index, start in enumerate(range(0, len(source), pages_per_chunk)):
+        chunk = fitz.open()
+        chunk.insert_pdf(source, from_page=start, to_page=min(start + pages_per_chunk, len(source)) - 1)
+        chunk_path = chunks_dir / f"pages-{index + 1}.pdf"
+        chunk.save(chunk_path)
+        chunks.append((chunk_path, start))
+
+    candidates = []
+    with ThreadPoolExecutor(max_workers=min(len(keys), len(chunks))) as executor:
+        futures = [executor.submit(extract_chunk, keys[index % len(keys)], chunk_path, offset) for index, (chunk_path, offset) in enumerate(chunks)]
+        for future in as_completed(futures):
+            candidates.append(future.result())
+
+    def completeness(question):
+        return sum(bool(question.get(field, "").strip()) for field in ("english_question", "hindi_question", "english_explanation", "hindi_explanation")) + len(question.get("options", []))
+
+    merged = {}
+    for candidate in candidates:
+        for question in candidate["questions"]:
+            number = question.get("number")
+            if isinstance(number, int) and (number not in merged or completeness(question) > completeness(merged[number])):
+                merged[number] = question
+    return {"questions": [merged[number] for number in sorted(merged)]}
+
+
+SVG_PROMPT = """Redraw this exam diagram as a precise, clean, standalone SVG.
+Keep every label, line, number, arrow, axis, table cell and geometric relation visible.
+Return SVG markup only: no Markdown fences, no explanation, no external image/font/link/script,
+and no document title, source filename, URL, watermark, or attribution."""
+
+
+def clean_svg(raw: str) -> str:
+    svg = re.sub(r"^```(?:svg|xml)?\s*|\s*```$", "", raw.strip(), flags=re.I)
+    if not svg.startswith("<svg") or re.search(r"<(?:script|foreignObject)\b|(?:href|src)=['\"](?:https?:|//)", svg, re.I):
+        raise ValueError("Model did not return a safe standalone SVG")
+    ElementTree.fromstring(svg)  # Reject malformed XML before embedding it into the output.
+    return svg
+
+
+def redraw_visuals(source: Path, data: dict, asset_dir: Path):
+    asset_dir.mkdir(parents=True, exist_ok=True)
+    document = fitz.open(source)
+    for question in data["questions"]:
+        question["visual_assets"] = []
+        for index, visual in enumerate(question["visuals"]):
+            page_number = visual["page"] - 1
+            if not 0 <= page_number < len(document):
+                continue
+            page = document[page_number]
+            rect = page.rect
+            l, t, r, b = visual["bbox"]
+            clip = fitz.Rect(rect.width*l/1000, rect.height*t/1000, rect.width*r/1000, rect.height*b/1000)
+            if clip.is_empty or clip.width < 4 or clip.height < 4:
+                continue
+            crop = asset_dir / f"q{question['number']}-{index}-reference.png"
+            page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip, alpha=False).save(crop)
+            svg_file = asset_dir / f"q{question['number']}-{index}.svg"
+            last_error = None
+            for client, model in model_attempts():
+                try:
+                    image = types.Part.from_bytes(data=crop.read_bytes(), mime_type="image/png")
+                    response = client.models.generate_content(model=model, contents=[SVG_PROMPT, image])
+                    svg_file.write_text(clean_svg(response.text), encoding="utf-8")
+                    question["visual_assets"].append(str(svg_file))
+                    break
+                except Exception as error:
+                    last_error = error
+            else:
+                raise RuntimeError(f"Could not redraw diagram for question {question['number']}: {last_error}")
+            crop.unlink(missing_ok=True)  # The source crop must never become a delivered artifact.
+
 
 def main():
-    file_id,chat_id=sys.argv[1:3]; token=os.environ["TELEGRAM_BOT_TOKEN"]; work=Path("work"); work.mkdir(exist_ok=True)
-    meta=httpx.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}").json()["result"]
-    pdf=work/"input.pdf"; pdf.write_bytes(httpx.get(f"https://api.telegram.org/file/bot{token}/{meta['file_path']}").content)
-    data=extract(pdf); redraw(pdf,data,work/"assets"); Path("work/questions.json").write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
+    file_id, chat_id = sys.argv[1], sys.argv[2]
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    work = Path("work"); work.mkdir(exist_ok=True)
+    file_info = httpx.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}").json()["result"]
+    pdf_path = work / "input.pdf"
+    pdf_path.write_bytes(httpx.get(f"https://api.telegram.org/file/bot{token}/{file_info['file_path']}").content)
+    data = extract(pdf_path)
+    redraw_visuals(pdf_path, data, work / "assets")
+    (work / "questions.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     from app.render import render_all
-    render_all(data,Path("output"))
-    for result in Path("output").glob("*"):
-        with open(result,"rb") as f: httpx.post(f"https://api.telegram.org/bot{token}/sendDocument",data={"chat_id":chat_id},files={"document":f},timeout=120).raise_for_status()
-if __name__=="__main__": main()
+    render_all(data, Path("output"))
+    for item in Path("output").glob("*"):
+        with open(item, "rb") as file:
+            httpx.post(f"https://api.telegram.org/bot{token}/sendDocument", data={"chat_id": chat_id}, files={"document": file}, timeout=120).raise_for_status()
+
+
+if __name__ == "__main__":
+    main()
+
