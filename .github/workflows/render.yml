@@ -2,11 +2,6 @@ name: Render Telegram PYQs
 on:
   repository_dispatch:
     types: [telegram-pdf]
-  workflow_dispatch:
-    inputs:
-      file_id: { required: true, type: string }
-      chat_id: { required: true, type: string }
-      update_id: { required: true, type: string }
 permissions:
   contents: read
 jobs:
@@ -29,7 +24,6 @@ jobs:
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
-        run: python -m app.worker '${{ inputs.file_id || github.event.client_payload.file_id }}' '${{ inputs.chat_id || github.event.client_payload.chat_id }}'
+        run: python -m app.worker '${{ github.event.client_payload.file_id }}' '${{ github.event.client_payload.chat_id }}'
       - uses: actions/upload-artifact@v4
-        with: { name: rendered-${{ inputs.update_id || github.event.client_payload.update_id }}, path: output/ }
-
+        with: { name: rendered-${{ github.event.client_payload.update_id }}, path: output/ }
