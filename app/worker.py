@@ -29,7 +29,10 @@ reasoning or calculation step by step, establish why the selected option is corr
 useful explain the most likely misconception. Aim for 80–140 words per language; use natural,
 properly formed Unicode Hindi/English, never character-by-character OCR fragments.
 For every diagram/chart/table/figure used by a question, give its page number and a normalized
-bbox [left, top, right, bottom] in the range 0..1000; use an empty array when absent.
+bbox [left, top, right, bottom] in the range 0..1000; use an empty array when absent. Never mark
+a question statement, its translated duplicate, answer options, explanation, heading, footer, or
+ordinary text/formula as a visual. Visuals are only genuine diagrams, graphs, charts, tables,
+maps, labelled figures, geometric drawings, or scientific illustrations.
 Never invent an answer or explanation. If either is unavailable, use an empty string."""
 
 SCHEMA = {
@@ -151,6 +154,19 @@ Keep every label, line, number, arrow, axis, table cell and geometric relation v
 Return SVG markup only: no Markdown fences, no explanation, no external image/font/link/script,
 and no document title, source filename, URL, watermark, or attribution."""
 
+VISUAL_GATE_PROMPT = """Classify this image crop before it can be put in an exam output.
+Return {\"keep\": true} only for a genuine diagram, graph, chart, table, map, labelled figure,
+geometric drawing, or scientific illustration that is required to answer the question.
+Return {\"keep\": false} for any question statement, bilingual/translated duplicate, answer
+option, solution text, heading, footer, watermark, ordinary paragraph, or a crop that is mostly
+text. Do not treat text merely because it is boxed or styled as a diagram."""
+
+VISUAL_GATE_SCHEMA = {
+    "type": "object",
+    "properties": {"keep": {"type": "boolean"}},
+    "required": ["keep"],
+}
+
 
 def clean_svg(raw: str) -> str:
     svg = re.sub(r"^```(?:svg|xml)?\s*|\s*```$", "", raw.strip(), flags=re.I)
@@ -158,6 +174,26 @@ def clean_svg(raw: str) -> str:
         raise ValueError("Model did not return a safe standalone SVG")
     ElementTree.fromstring(svg)  # Reject malformed XML before embedding it into the output.
     return svg
+
+
+def is_real_visual(image) -> bool:
+    """Reject text crops before an SVG model can turn them into malformed duplicate text."""
+    for client, model in model_attempts():
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=[VISUAL_GATE_PROMPT, image],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_json_schema=VISUAL_GATE_SCHEMA,
+                    temperature=0,
+                ),
+            )
+            return bool(json.loads(response.text).get("keep"))
+        except Exception:
+            continue
+    # It is safer to omit an uncertain crop than to insert unreadable duplicated text.
+    return False
 
 
 def redraw_visuals(source: Path, data: dict, asset_dir: Path):
@@ -179,9 +215,12 @@ def redraw_visuals(source: Path, data: dict, asset_dir: Path):
             page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip, alpha=False).save(crop)
             svg_file = asset_dir / f"q{question['number']}-{index}.svg"
             last_error = None
+            image = types.Part.from_bytes(data=crop.read_bytes(), mime_type="image/png")
+            if not is_real_visual(image):
+                crop.unlink(missing_ok=True)
+                continue
             for client, model in model_attempts():
                 try:
-                    image = types.Part.from_bytes(data=crop.read_bytes(), mime_type="image/png")
                     response = client.models.generate_content(model=model, contents=[SVG_PROMPT, image])
                     svg_file.write_text(clean_svg(response.text), encoding="utf-8")
                     question["visual_assets"].append(str(svg_file))
