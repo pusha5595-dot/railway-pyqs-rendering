@@ -11,6 +11,28 @@ from weasyprint import HTML
 ROOT = Path(__file__).parent
 
 
+def solution_sections(raw: dict, language: str) -> list[dict]:
+    """Keep the source solution's useful structure instead of flattening it into one paragraph."""
+    explanation = raw.get(f"{language}_explanation", {})
+    if isinstance(explanation, str):
+        return [{"label": "Solution" if language == "english" else "समाधान", "text": explanation}] if explanation else []
+    labels = (
+        {
+            "correct_option_reason": "Correct option",
+            "options_review": "Options review",
+            "exam_tip": "Exam note",
+            "conclusion": "Final answer",
+        }
+        if language == "english" else {
+            "correct_option_reason": "सही विकल्प",
+            "options_review": "विकल्पों के बारे में",
+            "exam_tip": "परीक्षा के लिए महत्वपूर्ण",
+            "conclusion": "अंतिम उत्तर",
+        }
+    )
+    return [{"label": label, "text": explanation.get(key, "").strip()} for key, label in labels.items() if explanation.get(key, "").strip()]
+
+
 def localized_questions(data: dict, language: str):
     for raw in data["questions"]:
         yield {
@@ -18,9 +40,11 @@ def localized_questions(data: dict, language: str):
             "question": raw[f"{language}_question"],
             "options": [{"label": option["label"], "text": option[language]} for option in raw["options"]],
             "answer_label": raw["answer_label"],
-            "explanation": raw[f"{language}_explanation"],
+            "solution_sections": solution_sections(raw, language),
             # The exam name is deliberately English in both editions, as requested.
             "exam_name": raw.get("exam_name_english") or data.get("exam_name_english", ""),
+            "exam_date": raw.get("exam_date_english", ""),
+            "exam_shift": raw.get("exam_shift_english", ""),
             "chapter": raw.get(f"chapter_{language}", ""),
             "visual_assets": raw.get("visual_assets", []),
         }
@@ -47,7 +71,12 @@ def render_docx(questions: list[dict], language: str, destination: Path, title: 
             document.add_heading(f"{chapter_label}: {item['chapter']}", level=1)
         document.add_heading(f"{item['number']}. {item['question']}", level=2)
         if item["exam_name"]:
-            document.add_paragraph(f"Exam: {item['exam_name']}")
+            details = [f"Exam: {item['exam_name']}"]
+            if item["exam_date"]:
+                details.append(f"Date: {item['exam_date']}")
+            if item["exam_shift"]:
+                details.append(f"Shift: {item['exam_shift']}")
+            document.add_paragraph(" | ".join(details))
         for visual in item["visual_assets"]:
             # DOCX receives a rasterized rendition, but only from the newly created SVG—not the input PDF.
             svg = Path(visual)
@@ -60,10 +89,10 @@ def render_docx(questions: list[dict], language: str, destination: Path, title: 
             cells = table.add_row().cells
             cells[0].text, cells[1].text = option["label"], option["text"]
         answer_label = "उत्तर: विकल्प" if language == "hindi" else "Answer: Option"
-        solution_label = "समाधान" if language == "hindi" else "Solution"
         document.add_paragraph(f"{answer_label} ({item['answer_label']})", style="Heading 3")
-        document.add_paragraph(solution_label, style="Heading 3")
-        document.add_paragraph(item["explanation"])
+        for section_data in item["solution_sections"]:
+            document.add_paragraph(section_data["label"], style="Heading 3")
+            document.add_paragraph(section_data["text"])
         previous_chapter = item["chapter"]
     document.save(destination)
 
