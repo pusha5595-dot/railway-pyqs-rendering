@@ -2,9 +2,6 @@ name: Render Telegram PYQs
 on:
   repository_dispatch:
     types: [telegram-pdf]
-concurrency:
-  group: telegram-pyq-${{ github.event.client_payload.chat_id }}
-  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
