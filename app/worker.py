@@ -18,9 +18,11 @@ SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam
 Return JSON only, matching the schema. Identify the exam name exactly from the visible document
 header and attach it to every question. It must be English: preserve an existing English exam name
 verbatim, otherwise translate the visible exam name accurately into English. Never substitute a
-generic name, uploaded filename, URL, or source attribution. Identify each visible chapter/section
-heading and attach the current chapter to every question beneath it. Preserve the source ordering
-and chapter boundaries exactly.
+generic name, uploaded filename, URL, or source attribution. Every question's source metadata line
+must be captured separately as exam_name_english, exam_date_english, and exam_shift_english. Do
+not take these values from a cover page when the question has its own line. Identify each visible
+chapter/section heading and attach the current chapter to every question beneath it. Preserve the
+source ordering and chapter boundaries exactly.
 Produce two clean, independent editions for every field:
 - english_question, each option.english, and english_explanation must contain English only.
 - hindi_question, each option.hindi, and hindi_explanation must contain Hindi only.
@@ -29,7 +31,8 @@ copy Hindi into English fields or English into Hindi fields, except unavoidable 
 symbols, numbers, formulae, chemical symbols, and proper nouns.
 Extract explanations faithfully and in full detail. Do not summarize, shorten, simplify away,
 or omit any reasoning, calculation, rule, example, key term, or caution that appears in the
-source explanation. Produce an equally detailed, accurate translation for the other language.
+source explanation. Preserve its structure in four fields: correct_option_reason, options_review,
+exam_tip, and conclusion. Produce an equally detailed, accurate translation for the other language.
 Only where a source genuinely has no explanation, create a complete step-by-step explanation from
 the question and its provided answer. Use natural, properly formed Unicode Hindi/English, never
 character-by-character OCR fragments.
@@ -46,13 +49,19 @@ SCHEMA = {
         "questions": {"type": "array", "items": {
         "type": "object", "properties": {
             "number": {"type": "integer"},
-            "exam_name_english": {"type": "string"},
+            "exam_name_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"},
             "chapter_english": {"type": "string"}, "chapter_hindi": {"type": "string"},
             "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
             "options": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "english": {"type": "string"}, "hindi": {"type": "string"}}, "required": ["label", "english", "hindi"]}},
-            "answer_label": {"type": "string"}, "english_explanation": {"type": "string"}, "hindi_explanation": {"type": "string"},
+            "answer_label": {"type": "string"},
+            "english_explanation": {"type": "object", "properties": {
+                "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
+            }, "required": ["correct_option_reason", "options_review", "exam_tip", "conclusion"]},
+            "hindi_explanation": {"type": "object", "properties": {
+                "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
+            }, "required": ["correct_option_reason", "options_review", "exam_tip", "conclusion"]},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
-        }, "required": ["number", "exam_name_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
+        }, "required": ["number", "exam_name_english", "exam_date_english", "exam_shift_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
     }}}, "required": ["exam_name_english", "exam_name_hindi", "questions"]
 }
 
@@ -83,14 +92,18 @@ def model_attempts():
             continue
 
 
-def extract_chunk(key: str, chunk_path: Path, page_offset: int) -> dict:
+def extract_chunk(key: str, chunk_path: Path, page_offset: int, context_path: Path) -> dict:
     """A key processes one short page batch; other account-visible models are fallbacks."""
     client, last_error = genai.Client(api_key=key), None
     uploaded = client.files.upload(file=str(chunk_path))
+    context = client.files.upload(file=str(context_path))
     for model in available_models(client):
         try:
             response = client.models.generate_content(
-                model=model, contents=[uploaded, SYSTEM_PROMPT],
+                model=model, contents=[
+                    "The first PDF is book/chapter context only; do not extract questions from it. Extract questions only from the second PDF.",
+                    context, uploaded, SYSTEM_PROMPT,
+                ],
                 config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384),
             )
             candidate = json.loads(response.text)
@@ -123,6 +136,10 @@ def extract(pdf_path: Path) -> dict:
     chunks_dir = Path("work/chunks")
     chunks_dir.mkdir(parents=True, exist_ok=True)
     pages_per_chunk = ceil(len(source) / len(keys))
+    context = fitz.open()
+    context.insert_pdf(source, from_page=0, to_page=min(2, len(source) - 1))
+    context_path = chunks_dir / "book-context.pdf"
+    context.save(context_path)
     chunks = []
     for index, start in enumerate(range(0, len(source), pages_per_chunk)):
         chunk = fitz.open()
@@ -133,7 +150,7 @@ def extract(pdf_path: Path) -> dict:
 
     candidates = []
     with ThreadPoolExecutor(max_workers=min(len(keys), len(chunks))) as executor:
-        futures = [executor.submit(extract_chunk, keys[index % len(keys)], chunk_path, offset) for index, (chunk_path, offset) in enumerate(chunks)]
+        futures = [executor.submit(extract_chunk, keys[index % len(keys)], chunk_path, offset, context_path) for index, (chunk_path, offset) in enumerate(chunks)]
         for future in as_completed(futures):
             candidates.append(future.result())
 
