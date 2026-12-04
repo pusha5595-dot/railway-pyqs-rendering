@@ -1,7 +1,8 @@
 name: Render Telegram PYQs
-on:
+"on":
   repository_dispatch:
-    types: [telegram-pdf]
+    types:
+      - telegram-pdf
 permissions:
   contents: read
 jobs:
@@ -11,19 +12,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - name: Install system render dependencies and Hindi fonts
+        with:
+          python-version: "3.12"
+      - name: Install render dependencies and Hindi fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y fonts-noto-core fonts-noto-color-emoji libpango-1.0-0 libpangocairo-1.0-0 libcairo2
-      - run: pip install -r requirements.txt
+      - name: Install Python packages
+        run: pip install -r requirements.txt
       - name: Extract and render
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
-          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
-          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
-          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          TELEGRAM_BOT_TOKEN: "${{ secrets.TELEGRAM_BOT_TOKEN }}"
+          GEMINI_API_KEY_1: "${{ secrets.GEMINI_API_KEY_1 }}"
+          GEMINI_API_KEY_2: "${{ secrets.GEMINI_API_KEY_2 }}"
+          GEMINI_API_KEY_3: "${{ secrets.GEMINI_API_KEY_3 }}"
+          GEMINI_API_KEY_4: "${{ secrets.GEMINI_API_KEY_4 }}"
         run: python -m app.worker '${{ github.event.client_payload.file_id }}' '${{ github.event.client_payload.chat_id }}'
-      - uses: actions/upload-artifact@v4
-        with: { name: rendered-${{ github.event.client_payload.update_id }}, path: output/ }
+      - name: Upload rendered documents
+        uses: actions/upload-artifact@v4
+        with:
+          name: "rendered-${{ github.event.client_payload.update_id }}"
+          path: output/
