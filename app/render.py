@@ -19,7 +19,9 @@ def localized_questions(data: dict, language: str):
             "options": [{"label": option["label"], "text": option[language]} for option in raw["options"]],
             "answer_label": raw["answer_label"],
             "explanation": raw[f"{language}_explanation"],
-            "exam_name": data.get(f"exam_name_{language}") or ("Practice Questions" if language == "english" else "अभ्यास प्रश्न"),
+            # The exam name is deliberately English in both editions, as requested.
+            "exam_name": raw.get("exam_name_english") or data.get("exam_name_english", ""),
+            "chapter": raw.get(f"chapter_{language}", ""),
             "visual_assets": raw.get("visual_assets", []),
         }
 
@@ -38,10 +40,14 @@ def render_docx(questions: list[dict], language: str, destination: Path, title: 
     styles["Normal"].font.name = "Noto Sans Devanagari" if language == "hindi" else "Noto Sans"
     styles["Normal"].font.size = Pt(10)
     document.add_heading(title, level=0)
+    previous_chapter = None
     for item in questions:
+        if item["chapter"] and (not previous_chapter or item["chapter"] != previous_chapter):
+            chapter_label = "अध्याय" if language == "hindi" else "Chapter"
+            document.add_heading(f"{chapter_label}: {item['chapter']}", level=1)
         document.add_heading(f"{item['number']}. {item['question']}", level=2)
-        exam_label = "परीक्षा" if language == "hindi" else "Exam"
-        document.add_paragraph(f"{exam_label}: {item['exam_name']}")
+        if item["exam_name"]:
+            document.add_paragraph(f"Exam: {item['exam_name']}")
         for visual in item["visual_assets"]:
             # DOCX receives a rasterized rendition, but only from the newly created SVG—not the input PDF.
             svg = Path(visual)
@@ -58,6 +64,7 @@ def render_docx(questions: list[dict], language: str, destination: Path, title: 
         document.add_paragraph(f"{answer_label} ({item['answer_label']})", style="Heading 3")
         document.add_paragraph(solution_label, style="Heading 3")
         document.add_paragraph(item["explanation"])
+        previous_chapter = item["chapter"]
     document.save(destination)
 
 
@@ -65,7 +72,7 @@ def render_all(data: dict, output: Path):
     output.mkdir(parents=True, exist_ok=True)
     for language in ("english", "hindi"):
         questions = list(localized_questions(data, language))
-        title = data.get(f"exam_name_{language}") or ("Practice Questions" if language == "english" else "अभ्यास प्रश्न")
+        title = next((item["exam_name"] for item in questions if item["exam_name"]), "")
         render_pdf(questions, language, output / f"questions-{language}.pdf", title)
         render_docx(questions, language, output / f"questions-{language}.docx", title)
 
