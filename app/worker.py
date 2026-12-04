@@ -15,19 +15,24 @@ from google import genai
 from google.genai import types
 
 SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
-Return JSON only, matching the schema. Identify the exam name from the visible document header;
-never use the uploaded filename, a URL, or a source attribution as the exam name.
+Return JSON only, matching the schema. Identify the exam name exactly from the visible document
+header and attach it to every question. It must be English: preserve an existing English exam name
+verbatim, otherwise translate the visible exam name accurately into English. Never substitute a
+generic name, uploaded filename, URL, or source attribution. Identify each visible chapter/section
+heading and attach the current chapter to every question beneath it. Preserve the source ordering
+and chapter boundaries exactly.
 Produce two clean, independent editions for every field:
 - english_question, each option.english, and english_explanation must contain English only.
 - hindi_question, each option.hindi, and hindi_explanation must contain Hindi only.
 If the source has only one language, accurately translate it to create the other edition. Do not
 copy Hindi into English fields or English into Hindi fields, except unavoidable universally-used
 symbols, numbers, formulae, chemical symbols, and proper nouns.
-Write a detailed, self-contained explanation for every question in both languages, even where the
-source explanation is short. Each explanation must state the key concept, work through the
-reasoning or calculation step by step, establish why the selected option is correct, and where
-useful explain the most likely misconception. Aim for 80–140 words per language; use natural,
-properly formed Unicode Hindi/English, never character-by-character OCR fragments.
+Extract explanations faithfully and in full detail. Do not summarize, shorten, simplify away,
+or omit any reasoning, calculation, rule, example, key term, or caution that appears in the
+source explanation. Produce an equally detailed, accurate translation for the other language.
+Only where a source genuinely has no explanation, create a complete step-by-step explanation from
+the question and its provided answer. Use natural, properly formed Unicode Hindi/English, never
+character-by-character OCR fragments.
 For every diagram/chart/table/figure used by a question, give its page number and a normalized
 bbox [left, top, right, bottom] in the range 0..1000; use an empty array when absent. Never mark
 a question statement, its translated duplicate, answer options, explanation, heading, footer, or
@@ -40,11 +45,14 @@ SCHEMA = {
         "exam_name_english": {"type": "string"}, "exam_name_hindi": {"type": "string"},
         "questions": {"type": "array", "items": {
         "type": "object", "properties": {
-            "number": {"type": "integer"}, "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
+            "number": {"type": "integer"},
+            "exam_name_english": {"type": "string"},
+            "chapter_english": {"type": "string"}, "chapter_hindi": {"type": "string"},
+            "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
             "options": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "english": {"type": "string"}, "hindi": {"type": "string"}}, "required": ["label", "english", "hindi"]}},
             "answer_label": {"type": "string"}, "english_explanation": {"type": "string"}, "hindi_explanation": {"type": "string"},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
-        }, "required": ["number", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
+        }, "required": ["number", "exam_name_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
     }}}, "required": ["exam_name_english", "exam_name_hindi", "questions"]
 }
 
@@ -138,14 +146,20 @@ def extract(pdf_path: Path) -> dict:
             number = question.get("number")
             if isinstance(number, int) and (number not in merged or completeness(question) > completeness(merged[number])):
                 merged[number] = question
-    # Choose the first non-empty document-level title returned by the page batches.
-    def title(field, fallback):
-        return next((item.get(field, "").strip() for item in candidates if item.get(field, "").strip()), fallback)
+    # Question-level metadata wins; document-level metadata only fills a genuinely missing value.
+    def title(field):
+        return next((item.get(field, "").strip() for item in candidates if item.get(field, "").strip()), "")
+
+    document_exam_english = title("exam_name_english")
+    document_exam_hindi = title("exam_name_hindi")
+    questions = [merged[number] for number in sorted(merged)]
+    for question in questions:
+        question["exam_name_english"] = question.get("exam_name_english", "").strip() or document_exam_english
 
     return {
-        "exam_name_english": title("exam_name_english", "Practice Questions"),
-        "exam_name_hindi": title("exam_name_hindi", "अभ्यास प्रश्न"),
-        "questions": [merged[number] for number in sorted(merged)],
+        "exam_name_english": document_exam_english,
+        "exam_name_hindi": document_exam_hindi,
+        "questions": questions,
     }
 
 
