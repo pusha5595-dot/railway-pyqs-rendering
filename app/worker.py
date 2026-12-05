@@ -5,6 +5,8 @@ import sys
 import re
 import time
 import unicodedata
+import base64
+import gzip
 from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import ceil
@@ -161,7 +163,7 @@ def extract_chunk(key: str, chunk_path: Path, page_offset: int, context_path: Pa
     raise RuntimeError(f"Batch {chunk_path.name} failed: {last_error}")
 
 
-def extract(pdf_path: Path) -> dict:
+def extract(pdf_path: Path, first_page: int = 0, last_page: int | None = None) -> dict:
     """Split the PDF across the four keys so document extraction happens in parallel."""
     keys = gemini_keys()
     if not keys:
@@ -176,7 +178,8 @@ def extract(pdf_path: Path) -> dict:
     context_path = chunks_dir / "book-context.pdf"
     context.save(context_path)
     chunks = []
-    for index, start in enumerate(range(0, len(source), pages_per_chunk)):
+    final_page = min(last_page if last_page is not None else len(source), len(source))
+    for index, start in enumerate(range(first_page, final_page, pages_per_chunk)):
         chunk = fitz.open()
         chunk.insert_pdf(source, from_page=start, to_page=min(start + pages_per_chunk, len(source)) - 1)
         chunk_path = chunks_dir / f"pages-{index + 1}.pdf"
@@ -340,6 +343,115 @@ def download_source(file_id: str, source_url: str, destination: Path, token: str
         raise RuntimeError("The supplied file is not a readable PDF.")
 
 
+def github_context() -> tuple[str, str, str]:
+    repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    sha = os.environ.get("GITHUB_SHA", "").strip()
+    if not repository or not token or not sha:
+        raise RuntimeError("GitHub checkpoint storage is not configured for this workflow run.")
+    return repository, token, sha
+
+
+def github_headers(token: str) -> dict:
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def job_branch() -> str:
+    """Create an isolated private branch for resumable job state, if needed."""
+    repository, token, sha = github_context()
+    branch = "selectionbook-job-storage"
+    headers = github_headers(token)
+    lookup = httpx.get(f"https://api.github.com/repos/{repository}/git/ref/heads/{branch}", headers=headers, timeout=30)
+    if lookup.status_code == 404:
+        created = httpx.post(
+            f"https://api.github.com/repos/{repository}/git/refs", headers=headers,
+            json={"ref": f"refs/heads/{branch}", "sha": sha}, timeout=30,
+        )
+        if created.status_code not in (201, 422):
+            created.raise_for_status()
+    elif lookup.status_code != 200:
+        lookup.raise_for_status()
+    return branch
+
+
+def checkpoint_path(job_id: str, name: str) -> str:
+    return f"selectionbook-jobs/{job_id}/{name}"
+
+
+def save_checkpoint(job_id: str, name: str, value: dict):
+    """Persist a small JSON checkpoint so a cancelled Action loses no completed batch."""
+    repository, token, _ = github_context()
+    branch = job_branch()
+    path = checkpoint_path(job_id, name)
+    headers = github_headers(token)
+    endpoint = f"https://api.github.com/repos/{repository}/contents/{path}"
+    existing = httpx.get(endpoint, headers=headers, params={"ref": branch}, timeout=30)
+    payload = {
+        "message": f"Checkpoint SelectionBook job {job_id}",
+        # Gzip keeps bilingual text and SVG checkpoints comfortably below the Contents API size limit.
+        "content": base64.b64encode(gzip.compress(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())).decode(),
+        "branch": branch,
+    }
+    if existing.status_code == 200:
+        payload["sha"] = existing.json()["sha"]
+    elif existing.status_code != 404:
+        existing.raise_for_status()
+    response = httpx.put(endpoint, headers=headers, json=payload, timeout=60)
+    response.raise_for_status()
+
+
+def load_checkpoint(job_id: str, name: str) -> dict | None:
+    repository, token, _ = github_context()
+    path = checkpoint_path(job_id, name)
+    response = httpx.get(
+        f"https://api.github.com/repos/{repository}/contents/{path}", headers=github_headers(token),
+        params={"ref": "selectionbook-job-storage"}, timeout=30,
+    )
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return json.loads(gzip.decompress(base64.b64decode(response.json()["content"])).decode())
+
+
+def checkpoint_visuals(data: dict):
+    """Keep recreated SVGs inside the checkpoint, never an input-PDF crop or filename."""
+    for question in data["questions"]:
+        svgs = []
+        for filename in question.pop("visual_assets", []):
+            svgs.append(Path(filename).read_text(encoding="utf-8"))
+        question["visual_svgs"] = svgs
+
+
+def restore_visuals(data: dict, asset_dir: Path):
+    asset_dir.mkdir(parents=True, exist_ok=True)
+    for question in data["questions"]:
+        question["visual_assets"] = []
+        for index, markup in enumerate(question.pop("visual_svgs", [])):
+            path = asset_dir / f"q{question['number']}-{index}.svg"
+            path.write_text(markup, encoding="utf-8")
+            question["visual_assets"].append(str(path))
+
+
+def dispatch_next_batch(file_id: str, chat_id: str, source_url: str, job_id: str, start_page: int):
+    repository, token, _ = github_context()
+    response = httpx.post(
+        f"https://api.github.com/repos/{repository}/dispatches", headers=github_headers(token),
+        json={
+            "event_type": "telegram-pdf",
+            "client_payload": {
+                "file_id": file_id, "chat_id": chat_id, "source_url": source_url,
+                "job_id": job_id, "start_page": start_page,
+            },
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+
+
 def send_document_with_retry(token: str, chat_id: str, document: Path, attempts: int = 4):
     """Retry only transient Telegram upload failures without masking permanent API errors."""
     endpoint = f"https://api.telegram.org/bot{token}/sendDocument"
@@ -425,11 +537,47 @@ def main():
     file_id, chat_id = sys.argv[1], sys.argv[2]
     source_url = sys.argv[3] if len(sys.argv) > 3 else ""
     token = os.environ["TELEGRAM_BOT_TOKEN"]
+    job_id = os.environ.get("JOB_ID", "").strip() or os.environ.get("GITHUB_RUN_ID", "").strip()
+    start_page = max(0, int(os.environ.get("START_PAGE", "0") or 0))
+    pages_per_run = max(1, int(os.environ.get("PAGES_PER_RUN", "25")))
+    if not job_id:
+        raise RuntimeError("Missing job ID for resumable processing.")
     work = Path("work"); work.mkdir(exist_ok=True)
     pdf_path = work / "input.pdf"
     download_source(file_id, source_url, pdf_path, token)
-    data = extract(pdf_path)
+    total_pages = len(fitz.open(pdf_path))
+    end_page = min(total_pages, start_page + pages_per_run)
+    batch_number = start_page // pages_per_run + 1
+    total_batches = ceil(total_pages / pages_per_run)
+    data = extract(pdf_path, start_page, end_page)
     redraw_visuals(pdf_path, data, work / "assets")
+    checkpoint_visuals(data)
+    save_checkpoint(job_id, f"batch-{batch_number:04d}.json", data)
+    manifest = load_checkpoint(job_id, "manifest.json") or {}
+    if not manifest:
+        manifest = {
+            "total_pages": total_pages, "pages_per_run": pages_per_run,
+            "total_batches": total_batches, "source_url": source_url,
+        }
+        save_checkpoint(job_id, "manifest.json", manifest)
+    send_message(token, chat_id, f"SelectionBook progress: batch {batch_number}/{total_batches} completed ({end_page}/{total_pages} pages).")
+
+    if end_page < total_pages:
+        dispatch_next_batch(file_id, chat_id, source_url, job_id, end_page)
+        return
+
+    # This is the final batch: assemble only completed checkpoint data, in source order.
+    all_questions, book_data = [], None
+    for index in range(1, total_batches + 1):
+        checkpoint = load_checkpoint(job_id, f"batch-{index:04d}.json")
+        if checkpoint is None:
+            raise RuntimeError(f"Checkpoint batch {index}/{total_batches} is missing; the job can be retried safely.")
+        if book_data is None:
+            book_data = checkpoint
+        all_questions.extend(checkpoint["questions"])
+    data = book_data or data
+    data["questions"] = sorted(all_questions, key=lambda question: (question.get("source_page", 0), question.get("number", 0)))
+    restore_visuals(data, work / "assembled-assets")
     (work / "questions.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     from app.render import render_all
     render_all(data, Path("output"))
