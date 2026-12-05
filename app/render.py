@@ -52,12 +52,14 @@ def solution_sections(raw: dict, language: str) -> list[dict]:
         {
             "correct_option_reason": "Correct option",
             "options_review": "Options review",
+            "selectionbook_concept": "SelectionBook Concept",
             "exam_tip": "Exam note",
             "conclusion": "Final answer",
         }
         if language == "english" else {
             "correct_option_reason": "सही विकल्प",
             "options_review": "विकल्पों के बारे में",
+            "selectionbook_concept": "SelectionBook Concept",
             "exam_tip": "परीक्षा के लिए महत्वपूर्ण",
             "conclusion": "अंतिम उत्तर",
         }
@@ -75,6 +77,8 @@ def localized_questions(data: dict, language: str):
             "solution_sections": solution_sections(raw, language),
             # The exam name is deliberately English in both editions, as requested.
             "exam_name": raw.get("exam_name_english") or data.get("exam_name_english", ""),
+            "exam_level": raw.get("exam_level_english", ""),
+            "exam_stage": raw.get("exam_stage_english", ""),
             "exam_date": raw.get("exam_date_english", ""),
             "exam_shift": raw.get("exam_shift_english", ""),
             "chapter": raw.get(f"chapter_{language}", ""),
@@ -129,6 +133,10 @@ def render_docx(questions: list[dict], language: str, destination: Path, subject
         document.add_heading(f"{item['number']}. {item['question']}", level=2)
         if item["exam_name"]:
             details = [f"Exam: {item['exam_name']}"]
+            if item["exam_level"]:
+                details.append(f"Level: {item['exam_level']}")
+            if item["exam_stage"]:
+                details.append(f"Stage: {item['exam_stage']}")
             if item["exam_date"]:
                 details.append(f"Date: {item['exam_date']}")
             if item["exam_shift"]:
