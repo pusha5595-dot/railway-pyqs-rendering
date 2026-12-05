@@ -26,7 +26,9 @@
   .toc-row a { color: #151515; text-decoration: none; font-weight: 700; }
   .toc-page:after { content: target-counter(attr(href), page); color: #d71920; font-weight: 800; }
   .masthead { color: #d71920; font-size: 8pt; font-weight: 800; letter-spacing: .5pt; margin-bottom: 7mm; }
-  .card { border: 1.2px solid #d5d5d5; border-radius: 3mm; padding: 7mm; margin: 0 0 8mm; break-inside: avoid; background: #fff; }
+  /* Allow detailed solutions to continue onto the next page. This prevents wasted blank space. */
+  .card { border: 1.2px solid #d5d5d5; border-radius: 3mm; padding: 5mm; margin: 0 0 5mm; break-inside: auto; page-break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; background: #fff; }
+  .question-core { break-inside: avoid; page-break-inside: avoid; }
   .question { display: flex; gap: 4mm; font-weight: 700; font-size: 12pt; line-height: 1.52; }
   .question-text { flex: 1; min-width: 0; }
   .exam { color: #d71920; font-size: 8.5pt; font-weight: 800; margin: 2.5mm 0 3mm 15mm; }
@@ -37,8 +39,8 @@
   .option { border: 1px solid #dedede; border-radius: 2mm; padding: 2.5mm 3mm; line-height: 1.5; }
   .badge { display: inline-block; width: 6mm; height: 6mm; border-radius: 50%; color: white; text-align: center; line-height: 6mm; font-weight: 800; margin-right: 2mm; }
   .a,.b,.c,.d { background:#d71920 }
-  .answer { font-weight: 800; margin: 2mm 0; color:#151515; }
-  .solution { background: #f7f7f7; border-left: 4px solid #d71920; border-radius: 1mm; padding: 4mm; line-height: 1.45; }
+  .answer { font-weight: 800; margin: 2mm 0; color:#151515; break-after: avoid; page-break-after: avoid; }
+  .solution { background: #f7f7f7; border-left: 4px solid #d71920; border-radius: 1mm; padding: 4mm; line-height: 1.45; break-inside: auto; page-break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
   .solution strong { color:#a7080e; }
   .solution-section { margin-top: 2mm; }
   .solution-section:first-child { margin-top: 0; }
@@ -69,11 +71,13 @@
   <div class="chapter" id="{{ q.chapter_anchor }}">{% if language == 'hindi' %}अध्याय:{% else %}Chapter:{% endif %} {{ q.chapter }}</div>
   {% endif %}
   <article class="card">
-    <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ q.question }}</span></div>
-    {% if q.exam_name %}<div class="exam">Exam: {{ q.exam_name }}{% if q.exam_date %} · Date: {{ q.exam_date }}{% endif %}{% if q.exam_shift %} · Shift: {{ q.exam_shift }}{% endif %}</div>{% endif %}
-    {% for asset in q.visual_assets %}<img class="visual" src="{{ asset }}" alt="Question diagram">{% endfor %}
-    <div class="options">
-      {% for option in q.options %}<div class="option"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
+    <div class="question-core">
+      <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ q.question }}</span></div>
+      {% if q.exam_name %}<div class="exam">Exam: {{ q.exam_name }}{% if q.exam_date %} · Date: {{ q.exam_date }}{% endif %}{% if q.exam_shift %} · Shift: {{ q.exam_shift }}{% endif %}</div>{% endif %}
+      {% for asset in q.visual_assets %}<img class="visual" src="{{ asset }}" alt="Question diagram">{% endfor %}
+      <div class="options">
+        {% for option in q.options %}<div class="option"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
+      </div>
     </div>
     <div class="answer">{% if language == 'hindi' %}उत्तर: विकल्प{% else %}Answer: Option{% endif %} ({{ q.answer_label }})</div>
     {% if q.solution_sections %}<div class="solution"><strong>{% if language == 'hindi' %}💡 समाधान{% else %}💡 Solution{% endif %}</strong>
