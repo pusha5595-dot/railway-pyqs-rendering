@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import re
+import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import ceil
@@ -333,6 +334,27 @@ def download_source(file_id: str, source_url: str, destination: Path, token: str
         raise RuntimeError("The supplied file is not a readable PDF.")
 
 
+def send_document_with_retry(token: str, chat_id: str, document: Path, attempts: int = 4):
+    """Retry only transient Telegram upload failures without masking permanent API errors."""
+    endpoint = f"https://api.telegram.org/bot{token}/sendDocument"
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            with document.open("rb") as stream:
+                response = httpx.post(endpoint, data={"chat_id": chat_id}, files={"document": stream}, timeout=120)
+            response.raise_for_status()
+            return
+        except httpx.TransportError as error:
+            last_error = error
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code not in (429, 500, 502, 503, 504):
+                raise
+            last_error = error
+        if attempt < attempts - 1:
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"Telegram could not receive {document.name} after {attempts} attempts: {last_error}")
+
+
 def main():
     file_id, chat_id = sys.argv[1], sys.argv[2]
     source_url = sys.argv[3] if len(sys.argv) > 3 else ""
@@ -348,8 +370,7 @@ def main():
     for item in Path("output").glob("*"):
         if item.stat().st_size > 50 * 1024 * 1024:
             raise RuntimeError(f"Output {item.name} exceeds Telegram's 50 MB limit.")
-        with open(item, "rb") as file:
-            httpx.post(f"https://api.telegram.org/bot{token}/sendDocument", data={"chat_id": chat_id}, files={"document": file}, timeout=120).raise_for_status()
+        send_document_with_retry(token, chat_id, item)
 
 
 if __name__ == "__main__":
