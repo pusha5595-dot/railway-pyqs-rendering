@@ -132,34 +132,39 @@ def extract_chunk(key: str, chunk_path: Path, page_offset: int, context_path: Pa
     client, last_error = genai.Client(api_key=key), None
     uploaded = client.files.upload(file=str(chunk_path))
     context = client.files.upload(file=str(context_path))
-    for model in available_models(client):
-        try:
-            response = client.models.generate_content(
-                model=model, contents=[
-                    "The first PDF is book/chapter context only; do not extract questions from it. Extract questions only from the second PDF.",
-                    context, uploaded, SYSTEM_PROMPT,
-                ],
-                config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384),
-            )
-            candidate = json.loads(response.text)
-            if isinstance(candidate.get("questions"), list):
-                # Canonical Unicode prevents broken Devanagari matra/conjunct sequences in PDF renderers.
-                def normalize(value):
-                    if isinstance(value, str):
-                        return unicodedata.normalize("NFC", value.strip())
-                    if isinstance(value, list):
-                        return [normalize(item) for item in value]
-                    if isinstance(value, dict):
-                        return {name: normalize(item) for name, item in value.items()}
-                    return value
-                candidate = normalize(candidate)
-                for question in candidate["questions"]:
-                    question["source_page"] += page_offset
-                    for visual in question.get("visuals", []):
-                        visual["page"] += page_offset
-                return candidate
-        except Exception as error:
-            last_error = error
+    # 503/429 capacity spikes are transient. Retry all available models before failing a whole
+    # checkpointed job; this prevents a single busy minute from stopping the next batch chain.
+    for round_number in range(4):
+        for model in available_models(client):
+            try:
+                response = client.models.generate_content(
+                    model=model, contents=[
+                        "The first PDF is book/chapter context only; do not extract questions from it. Extract questions only from the second PDF.",
+                        context, uploaded, SYSTEM_PROMPT,
+                    ],
+                    config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384),
+                )
+                candidate = json.loads(response.text)
+                if isinstance(candidate.get("questions"), list):
+                    # Canonical Unicode prevents broken Devanagari matra/conjunct sequences in PDF renderers.
+                    def normalize(value):
+                        if isinstance(value, str):
+                            return unicodedata.normalize("NFC", value.strip())
+                        if isinstance(value, list):
+                            return [normalize(item) for item in value]
+                        if isinstance(value, dict):
+                            return {name: normalize(item) for name, item in value.items()}
+                        return value
+                    candidate = normalize(candidate)
+                    for question in candidate["questions"]:
+                        question["source_page"] += page_offset
+                        for visual in question.get("visuals", []):
+                            visual["page"] += page_offset
+                    return candidate
+            except Exception as error:
+                last_error = error
+        if round_number < 3:
+            time.sleep(15 * (round_number + 1))
     raise RuntimeError(f"Batch {chunk_path.name} failed: {last_error}")
 
 
