@@ -1,4 +1,5 @@
 """Branded bilingual HTML/PDF and DOCX renderer."""
+import base64
 from pathlib import Path
 
 from docx import Document
@@ -26,6 +27,20 @@ def cover_theme(subject: str) -> str:
         if any(term in subject for term in terms):
             return theme
     return "general"
+
+
+def bundled_cover(theme: str) -> str:
+    """Materialize the approved raster cover from repository-safe text chunks."""
+    if theme != "biology":
+        return ""
+    assets = ROOT / "assets"
+    destination = assets / "biology-cover-2026-27.jpg"
+    if not destination.exists():
+        parts = sorted(assets.glob("biology-cover-2026-27.part*"))
+        if not parts:
+            return ""
+        destination.write_bytes(base64.b64decode("".join(part.read_text(encoding="utf-8").strip() for part in parts)))
+    return destination.resolve().as_uri()
 
 
 def solution_sections(raw: dict, language: str) -> list[dict]:
@@ -81,9 +96,10 @@ def build_chapters(questions: list[dict]) -> list[dict]:
 
 def render_pdf(questions: list[dict], language: str, destination: Path, subject: str, chapters: list[dict], cover_subject: str):
     env = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape(["html", "xml"]))
+    theme = cover_theme(cover_subject)
     html = env.get_template("question_book.html").render(
         questions=questions, language=language, subject=subject, cover_subject=cover_subject, chapters=chapters,
-        cover_theme=cover_theme(cover_subject)
+        cover_theme=theme, cover_image=bundled_cover(theme)
     )
     HTML(string=html, base_url=str(Path.cwd())).write_pdf(destination)
 

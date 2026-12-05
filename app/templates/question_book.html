@@ -9,6 +9,8 @@
   body { font-family: {% if language == 'hindi' %}"Noto Sans Devanagari", sans-serif{% else %}"Noto Sans", sans-serif{% endif %}; color: #151515; font-size: 10.5pt; line-height: 1.55; }
   .watermark { position: fixed; z-index: -1; top: 42%; left: 5%; color: #df1f26; opacity: .055; font-family: Arial, sans-serif; font-size: 54pt; font-weight: 900; transform: rotate(-28deg); letter-spacing: 4pt; }
   .cover { page: cover; height: 297mm; overflow: hidden; background: #07080b; color: #fff; padding: 16mm 13mm; position: relative; page-break-after: always; font-family: Arial, sans-serif; }
+  .cover.raster { padding: 0; background: #050505; }
+  .cover-image { position: absolute; inset: 0; width: 210mm; height: 297mm; object-fit: cover; }
   .cover:before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 75% 86%, #2e1117 0, #07080b 41%), repeating-linear-gradient(132deg, rgba(255,255,255,.025) 0 1px, transparent 1px 7px); }
   .cover-texture { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; opacity: .22; }
   .cover-art { position: absolute; right: -19mm; width: 149mm; color: #e4202a; opacity: 1; }
@@ -64,7 +66,10 @@
 </head>
 <body>
   <div class="watermark">AR PUBLICATION</div>
-  <section class="cover">
+  <section class="cover{% if cover_image %} raster{% endif %}">
+    {% if cover_image %}
+    <img class="cover-image" src="{{ cover_image }}" alt="SelectionBook of RRB {{ cover_subject }} cover">
+    {% else %}
     <svg class="cover-texture" viewBox="0 0 210 297" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="cover-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".34" fill="#ef3a42"/></pattern></defs><path d="M0 12H210M0 278H210" stroke="#e4202a" stroke-width=".3" opacity=".45"/><rect x="0" y="0" width="210" height="297" fill="url(#cover-dots)" opacity=".18"/><path d="M-20 236L225 46M-20 249L225 59M-20 262L225 72" stroke="#e4202a" stroke-width=".25" opacity=".3"/></svg>
     {% if cover_theme == 'biology' %}
     <svg class="cover-art top" viewBox="0 0 520 260" aria-hidden="true"><g fill="none" stroke="#f12632" stroke-width="3"><path d="M-20 34 C80 196 181 -80 290 98 S472 274 548 76"/><path d="M-20 73 C86 235 181 -40 290 137 S472 313 548 115"/>{% for x in range(10, 520, 28) %}<path d="M{{ x }} 45 l18 33" opacity=".65"/>{% endfor %}</g></svg>
@@ -80,6 +85,7 @@
     <div class="cover-kicker">Chapter-wise PYQs with<br>Detailed Solutions</div>
     <div class="cover-language">{{ 'HINDI EDITION' if language == 'hindi' else 'ENGLISH EDITION' }}</div>
     <div class="copyright">© AR Publication</div>
+    {% endif %}
   </section>
   <section class="front">
     <h2>About this book</h2>
