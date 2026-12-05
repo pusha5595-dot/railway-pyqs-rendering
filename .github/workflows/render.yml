@@ -1,6 +1,7 @@
 name: Render Telegram PYQs
 
 "on":
+  push:
   repository_dispatch:
     types:
       - telegram-pdf
@@ -12,6 +13,7 @@ permissions:
 
 jobs:
   render:
+    if: github.event_name == 'repository_dispatch' || github.event.head_commit.message == 'Resume SelectionBook checkpoint 356184765'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/pusha5595-dot/railway-pyqs-rendering-renderer:latest
@@ -34,9 +36,12 @@ jobs:
           GITHUB_TOKEN: "${{ github.token }}"
           PAGES_PER_BATCH: "5"
           PAGES_PER_RUN: "25"
-          JOB_ID: "${{ github.event.client_payload.job_id || github.event.client_payload.update_id }}"
-          START_PAGE: "${{ github.event.client_payload.start_page }}"
-        run: python -m app.worker '${{ github.event.client_payload.file_id }}' '${{ github.event.client_payload.chat_id }}' '${{ github.event.client_payload.source_url }}'
+          JOB_ID: "${{ github.event_name == 'push' && '356184765' || github.event.client_payload.job_id || github.event.client_payload.update_id }}"
+          START_PAGE: "${{ github.event_name == 'push' && '650' || github.event.client_payload.start_page }}"
+          INPUT_FILE_ID: "${{ github.event.client_payload.file_id }}"
+          INPUT_CHAT_ID: "${{ github.event_name == 'push' && '6123712007' || github.event.client_payload.chat_id }}"
+          INPUT_SOURCE_URL: "${{ github.event_name == 'push' && 'https://drive.google.com/file/d/1Fw656hqUBTZxbo3fXiQoI4f7qTwwgbx4/view?usp=drivesdk' || github.event.client_payload.source_url }}"
+        run: python -m app.worker "$INPUT_FILE_ID" "$INPUT_CHAT_ID" "$INPUT_SOURCE_URL"
       - name: Upload rendered documents
         uses: actions/upload-artifact@v4
         with:
