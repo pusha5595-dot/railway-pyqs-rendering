@@ -16,7 +16,8 @@ from google import genai
 from google.genai import types
 
 SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
-Return JSON only, matching the schema. Identify the exam name exactly from the visible document
+Return JSON only, matching the schema. Identify subject_english and subject_hindi from the visible
+book cover/chapter headers (for example, Biology/जीव विज्ञान). Return JSON only, matching the schema. Identify the exam name exactly from the visible document
 header and attach it to every question. Include source_page as the 1-based page number within the
 second PDF batch for every question. It must be English: preserve an existing English exam name
 verbatim, otherwise translate the visible exam name accurately into English. Never substitute a
@@ -47,6 +48,7 @@ Never invent an answer or explanation. If either is unavailable, use an empty st
 
 SCHEMA = {
     "type": "object", "properties": {
+        "subject_english": {"type": "string"}, "subject_hindi": {"type": "string"},
         "exam_name_english": {"type": "string"}, "exam_name_hindi": {"type": "string"},
         "questions": {"type": "array", "items": {
         "type": "object", "properties": {
@@ -64,7 +66,7 @@ SCHEMA = {
             }, "required": ["correct_option_reason", "options_review", "exam_tip", "conclusion"]},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
         }, "required": ["number", "source_page", "exam_name_english", "exam_date_english", "exam_shift_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
-    }}}, "required": ["exam_name_english", "exam_name_hindi", "questions"]
+    }}}, "required": ["subject_english", "subject_hindi", "exam_name_english", "exam_name_hindi", "questions"]
 }
 
 
@@ -188,6 +190,8 @@ def extract(pdf_path: Path) -> dict:
         question["exam_name_english"] = question.get("exam_name_english", "").strip() or document_exam_english
 
     return {
+        "subject_english": title("subject_english"),
+        "subject_hindi": title("subject_hindi"),
         "exam_name_english": document_exam_english,
         "exam_name_hindi": document_exam_hindi,
         "questions": questions,
