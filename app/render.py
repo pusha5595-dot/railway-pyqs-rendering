@@ -87,13 +87,11 @@ def solution_sections(raw: dict, language: str, subject: str) -> list[dict]:
             {
                 "correct_option_reason": "Solution",
                 "selectionbook_concept": "SelectionBook Concept",
-                "exam_tip": "Remember",
                 "conclusion": "Final answer",
             }
             if language == "english" else {
                 "correct_option_reason": "हल",
                 "selectionbook_concept": "SelectionBook Concept",
-                "exam_tip": "याद रखें",
                 "conclusion": "अंतिम उत्तर",
             }
         )
