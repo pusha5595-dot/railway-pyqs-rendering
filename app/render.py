@@ -79,10 +79,11 @@ def build_chapters(questions: list[dict]) -> list[dict]:
     return chapters
 
 
-def render_pdf(questions: list[dict], language: str, destination: Path, subject: str, chapters: list[dict]):
+def render_pdf(questions: list[dict], language: str, destination: Path, subject: str, chapters: list[dict], cover_subject: str):
     env = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape(["html", "xml"]))
     html = env.get_template("question_book.html").render(
-        questions=questions, language=language, subject=subject, chapters=chapters, cover_theme=cover_theme(subject)
+        questions=questions, language=language, subject=subject, cover_subject=cover_subject, chapters=chapters,
+        cover_theme=cover_theme(cover_subject)
     )
     HTML(string=html, base_url=str(Path.cwd())).write_pdf(destination)
 
@@ -143,6 +144,7 @@ def render_all(data: dict, output: Path):
         questions = list(localized_questions(data, language))
         chapters = build_chapters(questions)
         subject = data.get(f"subject_{language}") or data.get("subject_english") or "RRB"
-        render_pdf(questions, language, output / f"selectionbook-rrb-{language}.pdf", subject, chapters)
+        cover_subject = data.get("subject_english") or subject
+        render_pdf(questions, language, output / f"selectionbook-rrb-{language}.pdf", subject, chapters, cover_subject)
         render_docx(questions, language, output / f"selectionbook-rrb-{language}.docx", subject, chapters)
 
