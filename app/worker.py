@@ -71,7 +71,7 @@ SCHEMA = {
 
 
 def gemini_keys():
-    return [os.environ[f"GEMINI_API_KEY_{index}"] for index in range(1, 5) if os.getenv(f"GEMINI_API_KEY_{index}")]
+    return [os.environ[f"GEMINI_API_KEY_{index}"] for index in range(1, 8) if os.getenv(f"GEMINI_API_KEY_{index}")]
 
 
 def available_models(client) -> list[str]:
