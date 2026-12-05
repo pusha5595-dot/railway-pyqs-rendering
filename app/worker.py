@@ -10,13 +10,15 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import fitz
+import gdown
 import httpx
 from google import genai
 from google.genai import types
 
 SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
 Return JSON only, matching the schema. Identify the exam name exactly from the visible document
-header and attach it to every question. It must be English: preserve an existing English exam name
+header and attach it to every question. Include source_page as the 1-based page number within the
+second PDF batch for every question. It must be English: preserve an existing English exam name
 verbatim, otherwise translate the visible exam name accurately into English. Never substitute a
 generic name, uploaded filename, URL, or source attribution. Every question's source metadata line
 must be captured separately as exam_name_english, exam_date_english, and exam_shift_english. Do
@@ -48,7 +50,7 @@ SCHEMA = {
         "exam_name_english": {"type": "string"}, "exam_name_hindi": {"type": "string"},
         "questions": {"type": "array", "items": {
         "type": "object", "properties": {
-            "number": {"type": "integer"},
+            "number": {"type": "integer"}, "source_page": {"type": "integer"},
             "exam_name_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"},
             "chapter_english": {"type": "string"}, "chapter_hindi": {"type": "string"},
             "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
@@ -61,7 +63,7 @@ SCHEMA = {
                 "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
             }, "required": ["correct_option_reason", "options_review", "exam_tip", "conclusion"]},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
-        }, "required": ["number", "exam_name_english", "exam_date_english", "exam_shift_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
+        }, "required": ["number", "source_page", "exam_name_english", "exam_date_english", "exam_shift_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
     }}}, "required": ["exam_name_english", "exam_name_hindi", "questions"]
 }
 
@@ -119,6 +121,7 @@ def extract_chunk(key: str, chunk_path: Path, page_offset: int, context_path: Pa
                     return value
                 candidate = normalize(candidate)
                 for question in candidate["questions"]:
+                    question["source_page"] += page_offset
                     for visual in question.get("visuals", []):
                         visual["page"] += page_offset
                 return candidate
@@ -135,7 +138,8 @@ def extract(pdf_path: Path) -> dict:
     source = fitz.open(pdf_path)
     chunks_dir = Path("work/chunks")
     chunks_dir.mkdir(parents=True, exist_ok=True)
-    pages_per_chunk = ceil(len(source) / len(keys))
+    # Small batches keep detailed bilingual explanations below a model's output limit.
+    pages_per_chunk = max(1, int(os.getenv("PAGES_PER_BATCH", "5")))
     context = fitz.open()
     context.insert_pdf(source, from_page=0, to_page=min(2, len(source) - 1))
     context_path = chunks_dir / "book-context.pdf"
@@ -169,16 +173,17 @@ def extract(pdf_path: Path) -> dict:
     merged = {}
     for candidate in candidates:
         for question in candidate["questions"]:
-            number = question.get("number")
-            if isinstance(number, int) and (number not in merged or completeness(question) > completeness(merged[number])):
-                merged[number] = question
+            number, source_page = question.get("number"), question.get("source_page")
+            identity = (source_page, number)
+            if isinstance(number, int) and isinstance(source_page, int) and (identity not in merged or completeness(question) > completeness(merged[identity])):
+                merged[identity] = question
     # Question-level metadata wins; document-level metadata only fills a genuinely missing value.
     def title(field):
         return next((item.get(field, "").strip() for item in candidates if item.get(field, "").strip()), "")
 
     document_exam_english = title("exam_name_english")
     document_exam_hindi = title("exam_name_hindi")
-    questions = [merged[number] for number in sorted(merged)]
+    questions = [merged[identity] for identity in sorted(merged)]
     for question in questions:
         question["exam_name_english"] = question.get("exam_name_english", "").strip() or document_exam_english
 
@@ -272,19 +277,36 @@ def redraw_visuals(source: Path, data: dict, asset_dir: Path):
             crop.unlink(missing_ok=True)  # The source crop must never become a delivered artifact.
 
 
+def download_source(file_id: str, source_url: str, destination: Path, token: str):
+    if source_url:
+        # gdown handles standard Google Drive sharing URLs and its large-file confirmation flow.
+        downloaded = gdown.download(url=source_url, output=str(destination), fuzzy=True, quiet=False)
+        if not downloaded or not destination.exists() or destination.stat().st_size == 0:
+            raise RuntimeError("Google Drive PDF could not be downloaded. Set sharing to Anyone with the link.")
+    else:
+        file_info = httpx.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}").json()["result"]
+        destination.write_bytes(httpx.get(f"https://api.telegram.org/file/bot{token}/{file_info['file_path']}").content)
+    with destination.open("rb") as stream:
+        signature = stream.read(4)
+    if signature != b"%PDF":
+        raise RuntimeError("The supplied file is not a readable PDF.")
+
+
 def main():
     file_id, chat_id = sys.argv[1], sys.argv[2]
+    source_url = sys.argv[3] if len(sys.argv) > 3 else ""
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     work = Path("work"); work.mkdir(exist_ok=True)
-    file_info = httpx.get(f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}").json()["result"]
     pdf_path = work / "input.pdf"
-    pdf_path.write_bytes(httpx.get(f"https://api.telegram.org/file/bot{token}/{file_info['file_path']}").content)
+    download_source(file_id, source_url, pdf_path, token)
     data = extract(pdf_path)
     redraw_visuals(pdf_path, data, work / "assets")
     (work / "questions.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     from app.render import render_all
     render_all(data, Path("output"))
     for item in Path("output").glob("*"):
+        if item.stat().st_size > 50 * 1024 * 1024:
+            raise RuntimeError(f"Output {item.name} exceeds Telegram's 50 MB limit.")
         with open(item, "rb") as file:
             httpx.post(f"https://api.telegram.org/bot{token}/sendDocument", data={"chat_id": chat_id}, files={"document": file}, timeout=120).raise_for_status()
 
