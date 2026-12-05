@@ -7,6 +7,7 @@ name: Render Telegram PYQs
 
 permissions:
   contents: write
+  actions: write
   packages: read
 
 jobs:
@@ -29,6 +30,9 @@ jobs:
           GEMINI_API_KEY_7: "${{ secrets.GEMINI_API_KEY_7 }}"
           GITHUB_TOKEN: "${{ github.token }}"
           PAGES_PER_BATCH: "5"
+          PAGES_PER_RUN: "25"
+          JOB_ID: "${{ github.event.client_payload.job_id || github.event.client_payload.update_id }}"
+          START_PAGE: "${{ github.event.client_payload.start_page }}"
         run: python -m app.worker '${{ github.event.client_payload.file_id }}' '${{ github.event.client_payload.chat_id }}' '${{ github.event.client_payload.source_url }}'
       - name: Upload rendered documents
         uses: actions/upload-artifact@v4
