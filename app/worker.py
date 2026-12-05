@@ -567,6 +567,7 @@ def main():
         return
 
     # This is the final batch: assemble only completed checkpoint data, in source order.
+    send_message(token, chat_id, "All extraction batches are complete. Building your final SelectionBook files now.")
     all_questions, book_data = [], None
     for index in range(1, total_batches + 1):
         checkpoint = load_checkpoint(job_id, f"batch-{index:04d}.json")
