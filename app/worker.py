@@ -456,7 +456,7 @@ def restore_visuals(data: dict, asset_dir: Path):
             question["visual_assets"].append(str(path))
 
 
-def dispatch_next_batch(file_id: str, chat_id: str, source_url: str, job_id: str, start_page: int):
+def dispatch_next_batch(file_id: str, chat_id: str, source_url: str, job_id: str, start_page: int, retry_attempt: int = 0):
     repository, token, _ = github_context()
     response = httpx.post(
         f"https://api.github.com/repos/{repository}/dispatches", headers=github_headers(token),
@@ -464,7 +464,7 @@ def dispatch_next_batch(file_id: str, chat_id: str, source_url: str, job_id: str
             "event_type": "telegram-pdf",
             "client_payload": {
                 "file_id": file_id, "chat_id": chat_id, "source_url": source_url,
-                "job_id": job_id, "start_page": start_page,
+                "job_id": job_id, "start_page": start_page, "retry_attempt": retry_attempt,
             },
         },
         timeout=30,
@@ -619,5 +619,25 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # Preserve the already-saved batches and retry only the current page range.  A bounded
+        # retry prevents a deterministic bad input from creating an endless Action loop.
+        retry_attempt = int(os.environ.get("RETRY_ATTEMPT", "0") or 0)
+        if retry_attempt < 3:
+            file_id = sys.argv[1] if len(sys.argv) > 1 else ""
+            chat_id = sys.argv[2] if len(sys.argv) > 2 else ""
+            source_url = sys.argv[3] if len(sys.argv) > 3 else ""
+            job_id = os.environ.get("JOB_ID", "").strip()
+            start_page = max(0, int(os.environ.get("START_PAGE", "0") or 0))
+            token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+            if job_id and chat_id and token:
+                try:
+                    send_message(token, chat_id, f"Temporary batch issue. Retrying the current batch automatically ({retry_attempt + 1}/3).")
+                    dispatch_next_batch(file_id, chat_id, source_url, job_id, start_page, retry_attempt + 1)
+                    sys.exit(0)
+                except Exception:
+                    pass
+        raise
 
