@@ -22,7 +22,11 @@ header and attach it to every question. Include source_page as the 1-based page 
 second PDF batch for every question. It must be English: preserve an existing English exam name
 verbatim, otherwise translate the visible exam name accurately into English. Never substitute a
 generic name, uploaded filename, URL, or source attribution. Every question's source metadata line
-must be captured separately as exam_name_english, exam_date_english, and exam_shift_english. Do
+must be captured separately as exam_name_english, exam_level_english, exam_stage_english,
+exam_date_english, and exam_shift_english. exam_name_english is never allowed to be a generic
+short form when the source gives more detail. For example, for an NTPC line capture RRB NTPC as
+the exam, Undergraduate or Graduate as its level, and CBT 1 or CBT 2 as its stage whenever visible.
+Do not drop, merge away, or guess any qualifier; leave a field empty only when it is truly absent. Do
 not take these values from a cover page when the question has its own line. Identify each visible
 chapter/section heading and attach the current chapter to every question beneath it. Preserve the
 source ordering and chapter boundaries exactly.
@@ -33,9 +37,14 @@ If the source has only one language, accurately translate it to create the other
 copy Hindi into English fields or English into Hindi fields, except unavoidable universally-used
 symbols, numbers, formulae, chemical symbols, and proper nouns.
 Extract explanations faithfully and in full detail. Do not summarize, shorten, simplify away,
-or omit any reasoning, calculation, rule, example, key term, or caution that appears in the
-source explanation. Preserve its structure in four fields: correct_option_reason, options_review,
-exam_tip, and conclusion. Produce an equally detailed, accurate translation for the other language.
+or omit any reasoning, calculation, rule, example, key term, caution, formula, or intermediate
+calculation that appears in the source explanation. Preserve source line breaks, equations,
+numbered steps, symbols and order of reasoning. For Mathematics and Reasoning questions this is
+mandatory: reproduce the source method and step sequence as a faithful typeset translation, never
+replace it with a shorter AI solution. Preserve its structure in five fields: correct_option_reason,
+options_review, selectionbook_concept, exam_tip, and conclusion. Put source content headed अवधारणा,
+Concept, short trick, formula, or method note into selectionbook_concept; the rendered label is
+"SelectionBook Concept" (never "अवधारणा"). Produce an equally detailed translation for the other language.
 Only where a source genuinely has no explanation, create a complete step-by-step explanation from
 the question and its provided answer. Use natural, properly formed Unicode Hindi/English, never
 character-by-character OCR fragments.
@@ -53,19 +62,19 @@ SCHEMA = {
         "questions": {"type": "array", "items": {
         "type": "object", "properties": {
             "number": {"type": "integer"}, "source_page": {"type": "integer"},
-            "exam_name_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"},
+            "exam_name_english": {"type": "string"}, "exam_level_english": {"type": "string"}, "exam_stage_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"},
             "chapter_english": {"type": "string"}, "chapter_hindi": {"type": "string"},
             "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
             "options": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "english": {"type": "string"}, "hindi": {"type": "string"}}, "required": ["label", "english", "hindi"]}},
             "answer_label": {"type": "string"},
             "english_explanation": {"type": "object", "properties": {
-                "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
-            }, "required": ["correct_option_reason", "options_review", "exam_tip", "conclusion"]},
+                "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "selectionbook_concept": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
+            }, "required": ["correct_option_reason", "options_review", "selectionbook_concept", "exam_tip", "conclusion"]},
             "hindi_explanation": {"type": "object", "properties": {
-                "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
-            }, "required": ["correct_option_reason", "options_review", "exam_tip", "conclusion"]},
+                "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "selectionbook_concept": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
+            }, "required": ["correct_option_reason", "options_review", "selectionbook_concept", "exam_tip", "conclusion"]},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
-        }, "required": ["number", "source_page", "exam_name_english", "exam_date_english", "exam_shift_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
+        }, "required": ["number", "source_page", "exam_name_english", "exam_level_english", "exam_stage_english", "exam_date_english", "exam_shift_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
     }}}, "required": ["subject_english", "subject_hindi", "exam_name_english", "exam_name_hindi", "questions"]
 }
 
