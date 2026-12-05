@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/pusha5595-dot/railway-pyqs-rendering-renderer:latest
-    timeout-minutes: 45
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - name: Extract and render
@@ -24,7 +24,8 @@ jobs:
           GEMINI_API_KEY_2: "${{ secrets.GEMINI_API_KEY_2 }}"
           GEMINI_API_KEY_3: "${{ secrets.GEMINI_API_KEY_3 }}"
           GEMINI_API_KEY_4: "${{ secrets.GEMINI_API_KEY_4 }}"
-        run: python -m app.worker '${{ github.event.client_payload.file_id }}' '${{ github.event.client_payload.chat_id }}'
+          PAGES_PER_BATCH: "5"
+        run: python -m app.worker '${{ github.event.client_payload.file_id }}' '${{ github.event.client_payload.chat_id }}' '${{ github.event.client_payload.source_url }}'
       - name: Upload rendered documents
         uses: actions/upload-artifact@v4
         with:
