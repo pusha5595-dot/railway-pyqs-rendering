@@ -23,7 +23,7 @@ second PDF batch for every question. It must be English: preserve an existing En
 verbatim, otherwise translate the visible exam name accurately into English. Never substitute a
 generic name, uploaded filename, URL, or source attribution. Every question's source metadata line
 must be captured separately as exam_name_english, exam_level_english, exam_stage_english,
-exam_date_english, and exam_shift_english. exam_name_english is never allowed to be a generic
+exam_year_english, exam_date_english, and exam_shift_english. exam_name_english is never allowed to be a generic
 short form when the source gives more detail. For example, for an NTPC line capture RRB NTPC as
 the exam, Undergraduate or Graduate as its level, and CBT 1 or CBT 2 as its stage whenever visible.
 Do not drop, merge away, or guess any qualifier; leave a field empty only when it is truly absent. Do
@@ -36,6 +36,12 @@ the exact line that will be printed. Never infer or append a qualification from 
 For example, if the source says only RRB Group D with date/shift, exam_line_english must not add
 Graduate, Undergraduate, CBT 1, CBT 2, or any other qualifier. Include a level/stage only when
 that exact qualification is visibly present beside that question.
+Exam cycle/year and actual test date are different data. Never convert an exam cycle into a test
+date, and never replace a visible test-date year. For example, source metadata "RRB NTPC
+Undergraduate CBT 1 2024 · 2 September 2025 · Shift 3" must produce exam_year_english="2024",
+exam_date_english="02/09/2025", and exam_line_english="RRB NTPC Undergraduate CBT 1 2024 ·
+02/09/2025 · Shift 3". Copy every visible number faithfully; do not infer, calculate, or substitute
+dates from external knowledge.
 Produce two clean, independent editions for every field:
 - english_question, each option.english, and english_explanation must contain English only.
 - hindi_question, each option.hindi, and hindi_explanation must contain Hindi only.
@@ -74,7 +80,7 @@ SCHEMA = {
         "questions": {"type": "array", "items": {
         "type": "object", "properties": {
             "number": {"type": "integer"}, "source_page": {"type": "integer"},
-            "exam_name_english": {"type": "string"}, "exam_level_english": {"type": "string"}, "exam_stage_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"}, "exam_line_english": {"type": "string"},
+            "exam_name_english": {"type": "string"}, "exam_level_english": {"type": "string"}, "exam_stage_english": {"type": "string"}, "exam_year_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"}, "exam_line_english": {"type": "string"},
             "chapter_english": {"type": "string"}, "chapter_hindi": {"type": "string"},
             "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
             "options": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "english": {"type": "string"}, "hindi": {"type": "string"}}, "required": ["label", "english", "hindi"]}},
@@ -86,7 +92,7 @@ SCHEMA = {
                 "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "selectionbook_concept": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
             }, "required": ["correct_option_reason", "options_review", "selectionbook_concept", "exam_tip", "conclusion"]},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
-        }, "required": ["number", "source_page", "exam_name_english", "exam_level_english", "exam_stage_english", "exam_date_english", "exam_shift_english", "exam_line_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
+        }, "required": ["number", "source_page", "exam_name_english", "exam_level_english", "exam_stage_english", "exam_year_english", "exam_date_english", "exam_shift_english", "exam_line_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
     }}}, "required": ["subject_english", "subject_hindi", "exam_name_english", "exam_name_hindi", "questions"]
 }
 
