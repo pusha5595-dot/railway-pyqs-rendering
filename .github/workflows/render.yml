@@ -38,6 +38,7 @@ jobs:
           PAGES_PER_RUN: "25"
           JOB_ID: "${{ github.event_name == 'push' && '356184765' || github.event.client_payload.job_id || github.event.client_payload.update_id }}"
           START_PAGE: "${{ github.event_name == 'push' && '650' || github.event.client_payload.start_page }}"
+          RETRY_ATTEMPT: "${{ github.event.client_payload.retry_attempt }}"
           INPUT_FILE_ID: "${{ github.event.client_payload.file_id }}"
           INPUT_CHAT_ID: "${{ github.event_name == 'push' && '6123712007' || github.event.client_payload.chat_id }}"
           INPUT_SOURCE_URL: "${{ github.event_name == 'push' && 'https://drive.google.com/file/d/1Fw656hqUBTZxbo3fXiQoI4f7qTwwgbx4/view?usp=drivesdk' || github.event.client_payload.source_url }}"
