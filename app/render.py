@@ -50,20 +50,41 @@ def localized_questions(data: dict, language: str):
         }
 
 
-def render_pdf(questions: list[dict], language: str, destination: Path, title: str):
+def build_chapters(questions: list[dict]) -> list[dict]:
+    chapters, seen = [], {}
+    for item in questions:
+        name = item["chapter"] or "Questions"
+        if name not in seen:
+            seen[name] = {"name": name, "count": 0, "anchor": f"chapter-{len(chapters) + 1}"}
+            chapters.append(seen[name])
+        seen[name]["count"] += 1
+        item["chapter_anchor"] = seen[name]["anchor"]
+    return chapters
+
+
+def render_pdf(questions: list[dict], language: str, destination: Path, subject: str, chapters: list[dict]):
     env = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape(["html", "xml"]))
-    html = env.get_template("question_book.html").render(questions=questions, language=language, title=title)
+    html = env.get_template("question_book.html").render(questions=questions, language=language, subject=subject, chapters=chapters)
     HTML(string=html, base_url=str(Path.cwd())).write_pdf(destination)
 
 
-def render_docx(questions: list[dict], language: str, destination: Path, title: str):
+def render_docx(questions: list[dict], language: str, destination: Path, subject: str, chapters: list[dict]):
     document = Document()
     section = document.sections[0]
     section.top_margin = Inches(.45); section.bottom_margin = Inches(.45)
     styles = document.styles
     styles["Normal"].font.name = "Noto Sans Devanagari" if language == "hindi" else "Noto Sans"
     styles["Normal"].font.size = Pt(10)
-    document.add_heading(title, level=0)
+    document.add_heading(f"SelectionBook of RRB - {subject}", level=0)
+    document.add_paragraph("By AR Publication")
+    document.add_paragraph("Copyright © AR Publication. All rights reserved.")
+    document.add_page_break()
+    document.add_heading("How to use this book", level=1)
+    document.add_paragraph("Questions are arranged chapter-wise. Every question includes exam, date and shift metadata, answer, option review, exam note and final answer.")
+    document.add_heading("Contents", level=1)
+    for chapter in chapters:
+        document.add_paragraph(f"{chapter['name']} ({chapter['count']} questions)")
+    document.add_page_break()
     previous_chapter = None
     for item in questions:
         if item["chapter"] and (not previous_chapter or item["chapter"] != previous_chapter):
@@ -101,7 +122,8 @@ def render_all(data: dict, output: Path):
     output.mkdir(parents=True, exist_ok=True)
     for language in ("english", "hindi"):
         questions = list(localized_questions(data, language))
-        title = next((item["exam_name"] for item in questions if item["exam_name"]), "")
-        render_pdf(questions, language, output / f"questions-{language}.pdf", title)
-        render_docx(questions, language, output / f"questions-{language}.docx", title)
+        chapters = build_chapters(questions)
+        subject = data.get(f"subject_{language}") or data.get("subject_english") or "RRB"
+        render_pdf(questions, language, output / f"selectionbook-rrb-{language}.pdf", subject, chapters)
+        render_docx(questions, language, output / f"selectionbook-rrb-{language}.docx", subject, chapters)
 
