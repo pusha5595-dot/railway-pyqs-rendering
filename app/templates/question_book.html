@@ -103,7 +103,7 @@
   <article class="card">
     <div class="question-core">
       <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ q.question }}</span></div>
-      {% if q.exam_name %}<div class="exam">Exam: {{ q.exam_name }}{% if q.exam_level %} · Level: {{ q.exam_level }}{% endif %}{% if q.exam_stage %} · Stage: {{ q.exam_stage }}{% endif %}{% if q.exam_date %} · Date: {{ q.exam_date }}{% endif %}{% if q.exam_shift %} · Shift: {{ q.exam_shift }}{% endif %}</div>{% endif %}
+      {% if q.exam_name %}<div class="exam">{{ q.exam_name }}{% if q.exam_level %} {{ q.exam_level }}{% endif %}{% if q.exam_stage %} {{ q.exam_stage }}{% endif %}{% if q.exam_date %} · {{ q.exam_date }}{% endif %}{% if q.exam_shift %} · {{ q.exam_shift }}{% endif %}</div>{% endif %}
       {% for asset in q.visual_assets %}<img class="visual" src="{{ asset }}" alt="Question diagram">{% endfor %}
       <div class="options">
         {% for option in q.options %}<div class="option option-{{ option.label|lower }}"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
