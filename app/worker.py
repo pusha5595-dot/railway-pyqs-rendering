@@ -54,7 +54,8 @@ Concept, short trick, formula, or method note into selectionbook_concept; the re
 For Mathematics and Reasoning only, options_review must always be an empty string. Do not explain
 wrong options and do not add an options-elimination section. Keep all of the source's actual
 solution working in correct_option_reason, its concept/short trick in selectionbook_concept, and
-any source reminder/note in exam_tip. Normalise a visible calendar date to DD/MM/YYYY, for example
+do not put a याद रखें/Remember/reminder section in exam_tip. Keep exam_tip empty for Mathematics
+and Reasoning. Normalise a visible calendar date to DD/MM/YYYY, for example
 20 June 2026 becomes 20/06/2026; retain the visible Shift number/text exactly.
 Only where a source genuinely has no explanation, create a complete step-by-step explanation from
 the question and its provided answer. Use natural, properly formed Unicode Hindi/English, never
