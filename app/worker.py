@@ -312,12 +312,18 @@ def redraw_visuals(source: Path, data: dict, asset_dir: Path):
                 continue
             page = document[page_number]
             rect = page.rect
-            l, t, r, b = visual["bbox"]
-            clip = fitz.Rect(rect.width*l/1000, rect.height*t/1000, rect.width*r/1000, rect.height*b/1000)
+            l, t, r, b = [max(0, min(1000, float(value))) for value in visual["bbox"]]
+            left, right = sorted((l, r)); top, bottom = sorted((t, b))
+            clip = fitz.Rect(rect.width*left/1000, rect.height*top/1000, rect.width*right/1000, rect.height*bottom/1000) & rect
             if clip.is_empty or clip.width < 4 or clip.height < 4:
                 continue
             crop = asset_dir / f"q{question['number']}-{index}-reference.png"
-            page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip, alpha=False).save(crop)
+            try:
+                page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip, alpha=False).save(crop)
+            except Exception:
+                # A malformed model bbox must never discard the extracted question batch.
+                crop.unlink(missing_ok=True)
+                continue
             svg_file = asset_dir / f"q{question['number']}-{index}.svg"
             last_error = None
             image = types.Part.from_bytes(data=crop.read_bytes(), mime_type="image/png")
