@@ -11,6 +11,23 @@ from weasyprint import HTML
 ROOT = Path(__file__).parent
 
 
+def cover_theme(subject: str) -> str:
+    """Choose artwork from the detected subject, never from the input filename."""
+    subject = subject.casefold()
+    for theme, terms in {
+        "biology": ("biology", "biological", "जीव"),
+        "chemistry": ("chemistry", "chemical", "रसायन"),
+        "physics": ("physics", "भौतिक"),
+        "mathematics": ("mathematics", "math", "गणित"),
+        "history": ("history", "इतिहास"),
+        "geography": ("geography", "geographical", "भूगोल"),
+        "polity": ("polity", "constitution", "राजनीति", "संविधान"),
+    }.items():
+        if any(term in subject for term in terms):
+            return theme
+    return "general"
+
+
 def solution_sections(raw: dict, language: str) -> list[dict]:
     """Keep the source solution's useful structure instead of flattening it into one paragraph."""
     explanation = raw.get(f"{language}_explanation", {})
@@ -64,7 +81,9 @@ def build_chapters(questions: list[dict]) -> list[dict]:
 
 def render_pdf(questions: list[dict], language: str, destination: Path, subject: str, chapters: list[dict]):
     env = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape(["html", "xml"]))
-    html = env.get_template("question_book.html").render(questions=questions, language=language, subject=subject, chapters=chapters)
+    html = env.get_template("question_book.html").render(
+        questions=questions, language=language, subject=subject, chapters=chapters, cover_theme=cover_theme(subject)
+    )
     HTML(string=html, base_url=str(Path.cwd())).write_pdf(destination)
 
 
