@@ -6,7 +6,7 @@ name: Render Telegram PYQs
       - telegram-pdf
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -27,6 +27,7 @@ jobs:
           GEMINI_API_KEY_5: "${{ secrets.GEMINI_API_KEY_5 }}"
           GEMINI_API_KEY_6: "${{ secrets.GEMINI_API_KEY_6 }}"
           GEMINI_API_KEY_7: "${{ secrets.GEMINI_API_KEY_7 }}"
+          GITHUB_TOKEN: "${{ github.token }}"
           PAGES_PER_BATCH: "5"
         run: python -m app.worker '${{ github.event.client_payload.file_id }}' '${{ github.event.client_payload.chat_id }}' '${{ github.event.client_payload.source_url }}'
       - name: Upload rendered documents
