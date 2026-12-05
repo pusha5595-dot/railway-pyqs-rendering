@@ -11,7 +11,7 @@
   .cover { page: cover; height: 297mm; overflow: hidden; background: #07080b; color: #fff; padding: 16mm 13mm; position: relative; page-break-after: always; font-family: Arial, sans-serif; }
   .cover:before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 75% 86%, #2e1117 0, #07080b 41%), repeating-linear-gradient(132deg, rgba(255,255,255,.025) 0 1px, transparent 1px 7px); }
   .cover-texture { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; opacity: .22; }
-  .cover-art { position: absolute; right: -19mm; width: 149mm; color: #e4202a; opacity: .94; }
+  .cover-art { position: absolute; right: -19mm; width: 149mm; color: #e4202a; opacity: 1; }
   .cover-art.top { top: -10mm; height: 82mm; transform: rotate(11deg); }
   .cover-art.bottom { right: -27mm; bottom: -25mm; height: 150mm; transform: rotate(-13deg); }
   .cover-art.general { right: -8mm; top: 56mm; height: 203mm; opacity: .32; transform: none; }
@@ -67,14 +67,14 @@
   <section class="cover">
     <svg class="cover-texture" viewBox="0 0 210 297" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="cover-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".34" fill="#ef3a42"/></pattern></defs><path d="M0 12H210M0 278H210" stroke="#e4202a" stroke-width=".3" opacity=".45"/><rect x="0" y="0" width="210" height="297" fill="url(#cover-dots)" opacity=".18"/><path d="M-20 236L225 46M-20 249L225 59M-20 262L225 72" stroke="#e4202a" stroke-width=".25" opacity=".3"/></svg>
     {% if cover_theme == 'biology' %}
-    <svg class="cover-art top" viewBox="0 0 520 260" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3"><path d="M-20 34 C80 196 181 -80 290 98 S472 274 548 76"/><path d="M-20 73 C86 235 181 -40 290 137 S472 313 548 115"/>{% for x in range(10, 520, 28) %}<path d="M{{ x }} 45 l18 33" opacity=".65"/>{% endfor %}</g></svg>
-    <svg class="cover-art bottom" viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="310" cy="252" r="175" stroke-width="4"/><circle cx="310" cy="252" r="95" stroke-width="3"/><ellipse cx="310" cy="252" rx="45" ry="30" stroke-width="3"/>{% for x, y, r in [(172,168,18),(412,156,13),(440,265,20),(173,339,12),(266,413,17),(93,272,15)] %}<circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}" stroke-width="3"/>{% endfor %}<path d="M82 222c80-72 135 20 211-29s106-104 171-57M95 310c82 41 132-37 201-4s107 97 174 40" stroke-width="3" opacity=".65"/></g></svg>
+    <svg class="cover-art top" viewBox="0 0 520 260" aria-hidden="true"><g fill="none" stroke="#f12632" stroke-width="3"><path d="M-20 34 C80 196 181 -80 290 98 S472 274 548 76"/><path d="M-20 73 C86 235 181 -40 290 137 S472 313 548 115"/>{% for x in range(10, 520, 28) %}<path d="M{{ x }} 45 l18 33" opacity=".65"/>{% endfor %}</g></svg>
+    <svg class="cover-art bottom" viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke="#f12632"><circle cx="310" cy="252" r="175" stroke-width="4"/><circle cx="310" cy="252" r="95" stroke-width="3"/><ellipse cx="310" cy="252" rx="45" ry="30" stroke-width="3"/>{% for x, y, r in [(172,168,18),(412,156,13),(440,265,20),(173,339,12),(266,413,17),(93,272,15)] %}<circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}" stroke-width="3"/>{% endfor %}<path d="M82 222c80-72 135 20 211-29s106-104 171-57M95 310c82 41 132-37 201-4s107 97 174 40" stroke-width="3" opacity=".8"/></g></svg>
     {% else %}
     <svg class="cover-art general" viewBox="0 0 500 700" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="355" cy="190" r="150"/><circle cx="355" cy="190" r="108"/><path d="M25 560L480 105M-30 460L425 5M95 700L550 245M110 80h320M70 380h385"/>{% for n in range(7) %}<circle cx="{{ 100 + n * 55 }}" cy="{{ 540 - n * 41 }}" r="12"/>{% endfor %}</g></svg>
     {% endif %}
     <div class="cover-brand"><span class="ar-mark" aria-hidden="true"></span><span>BY AR PUBLICATION</span></div>
     <div class="cover-strip">SelectionBook of RRB</div>
-    <div class="cover-subject">{{ subject }}</div>
+    <div class="cover-subject">{{ cover_subject }}</div>
     <div class="cover-edition">2026–27 EDITION</div>
     <div class="cover-rule"></div>
     <div class="cover-kicker">Chapter-wise PYQs with<br>Detailed Solutions</div>
