@@ -38,19 +38,23 @@
   /* Allow detailed solutions to continue onto the next page. This prevents wasted blank space. */
   .card { border: 1.2px solid #d5d5d5; border-radius: 3mm; padding: 5mm; margin: 0 0 5mm; break-inside: auto; page-break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; background: #fff; }
   .question-core { break-inside: avoid; page-break-inside: avoid; }
-  .question { display: flex; gap: 4mm; font-weight: 700; font-size: 12pt; line-height: 1.52; }
+  .question { display: flex; gap: 4mm; color: #121a2b; font-weight: 700; font-size: 12pt; line-height: 1.52; }
   .question-text { flex: 1; min-width: 0; }
   .exam { color: #d71920; font-size: 8.5pt; font-weight: 800; margin: 2.5mm 0 3mm 15mm; }
   .chapter { background: #0b0c10; color: #fff; font-size: 12pt; font-weight: 800; padding: 4mm 5mm; margin: 0 0 5mm; border-left: 6px solid #d71920; break-after: avoid; }
   .number { background: #d71920; color: white; min-width: 11mm; height: 11mm; padding-top: 1.5mm; border-radius: 1.5mm; text-align: center; line-height: 1.2; }
   .visual { display: block; max-width: 95%; max-height: 80mm; margin: 4mm auto; }
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 5mm 0; }
-  .option { border: 1px solid #dedede; border-radius: 2mm; padding: 2.5mm 3mm; line-height: 1.5; }
+  .option { border: 1px solid #dedede; border-left: 3px solid #aaa; border-radius: 2mm; padding: 2.5mm 3mm; line-height: 1.5; }
+  .option-a { border-color: #f4c8d4; border-left-color: #d83b66; background: #fff7f9; }
+  .option-b { border-color: #dcd0f6; border-left-color: #7148c7; background: #faf8ff; }
+  .option-c { border-color: #bee7ef; border-left-color: #087ea4; background: #f5fcfd; }
+  .option-d { border-color: #f6d5a9; border-left-color: #d97800; background: #fffaf2; }
   .badge { display: inline-block; width: 6mm; height: 6mm; border-radius: 50%; color: white; text-align: center; line-height: 6mm; font-weight: 800; margin-right: 2mm; }
-  .a,.b,.c,.d { background:#d71920 }
-  .answer { font-weight: 800; margin: 2mm 0; color:#151515; break-after: avoid; page-break-after: avoid; }
-  .solution { background: #f7f7f7; border-left: 4px solid #d71920; border-radius: 1mm; padding: 4mm; line-height: 1.45; break-inside: auto; page-break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-  .solution strong { color:#a7080e; }
+  .a { background: #d83b66; } .b { background: #7148c7; } .c { background: #087ea4; } .d { background: #d97800; }
+  .answer { font-weight: 800; margin: 2mm 0; color:#187448; break-after: avoid; page-break-after: avoid; }
+  .solution { background: #f3efff; border-left: 4px solid #7148c7; border-radius: 1mm; padding: 4mm; line-height: 1.45; break-inside: auto; page-break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .solution strong { color:#5425a4; }
   .solution-section { margin-top: 2mm; }
   .solution-section:first-child { margin-top: 0; }
   .solution-section p { margin: .5mm 0 0; }
@@ -93,7 +97,7 @@
       {% if q.exam_name %}<div class="exam">Exam: {{ q.exam_name }}{% if q.exam_date %} · Date: {{ q.exam_date }}{% endif %}{% if q.exam_shift %} · Shift: {{ q.exam_shift }}{% endif %}</div>{% endif %}
       {% for asset in q.visual_assets %}<img class="visual" src="{{ asset }}" alt="Question diagram">{% endfor %}
       <div class="options">
-        {% for option in q.options %}<div class="option"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
+        {% for option in q.options %}<div class="option option-{{ option.label|lower }}"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
       </div>
     </div>
     <div class="answer">{% if language == 'hindi' %}उत्तर: विकल्प{% else %}Answer: Option{% endif %} ({{ q.answer_label }})</div>
