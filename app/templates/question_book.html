@@ -8,15 +8,24 @@
   * { box-sizing: border-box; }
   body { font-family: {% if language == 'hindi' %}"Noto Sans Devanagari", sans-serif{% else %}"Noto Sans", sans-serif{% endif %}; color: #151515; font-size: 10.5pt; line-height: 1.55; }
   .watermark { position: fixed; z-index: -1; top: 42%; left: 5%; color: #df1f26; opacity: .055; font-family: Arial, sans-serif; font-size: 54pt; font-weight: 900; transform: rotate(-28deg); letter-spacing: 4pt; }
-  .cover { page: cover; height: 297mm; background: #0b0c10; color: #fff; padding: 22mm 18mm; position: relative; page-break-after: always; }
-  .cover:before { content: ""; position: absolute; top: 0; right: 0; width: 38%; height: 100%; background: #d71920; clip-path: polygon(44% 0,100% 0,100% 100%,0 100%); }
-  .brand { position: relative; color: #fff; font-family: Arial, sans-serif; font-size: 13pt; font-weight: 800; letter-spacing: 1.2pt; }
-  .cover-kicker { position: relative; margin-top: 44mm; color: #ef4348; font-size: 10pt; font-weight: 800; letter-spacing: 1pt; }
-  .cover h1 { position: relative; font-family: Arial, sans-serif; max-width: 142mm; margin: 6mm 0 3mm; color: white; font-size: 39pt; line-height: 1.05; letter-spacing: -.8pt; }
-  .cover .subject { position: relative; display: inline-block; background: #fff; color: #111; padding: 4mm 7mm; font-family: Arial, sans-serif; font-weight: 900; font-size: 22pt; }
-  .cover .language { position: relative; margin-top: 8mm; color: #f4f4f4; font-size: 13pt; }
-  .cover .cover-rule { position: absolute; left: 18mm; bottom: 25mm; width: 78mm; height: 3px; background: #e21d25; }
-  .cover .copyright { position: absolute; left: 18mm; bottom: 15mm; color: #d5d5d5; font-size: 9pt; }
+  .cover { page: cover; height: 297mm; overflow: hidden; background: #07080b; color: #fff; padding: 16mm 13mm; position: relative; page-break-after: always; font-family: Arial, sans-serif; }
+  .cover:before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 75% 86%, #261015 0, #07080b 39%); }
+  .cover-art { position: absolute; right: -19mm; width: 149mm; color: #e4202a; opacity: .94; }
+  .cover-art.top { top: -10mm; height: 82mm; transform: rotate(11deg); }
+  .cover-art.bottom { right: -27mm; bottom: -25mm; height: 150mm; transform: rotate(-13deg); }
+  .cover-art.general { right: -8mm; top: 56mm; height: 203mm; opacity: .32; transform: none; }
+  .cover-brand { position: relative; z-index: 2; display: flex; align-items: center; gap: 5mm; font-weight: 800; font-size: 11pt; letter-spacing: .7pt; }
+  .ar-mark { width: 26mm; height: 19mm; position: relative; display: inline-block; border-left: 5px solid #fff; transform: skew(-18deg); }
+  .ar-mark:before { content: "AR"; position: absolute; left: 3mm; top: -2mm; color: #fff; font-size: 21pt; font-weight: 900; letter-spacing: -4px; transform: skew(18deg); }
+  .ar-mark:after { content: ""; position: absolute; width: 3px; height: 14mm; right: 0; top: 3mm; background: #e4202a; transform: skew(18deg); }
+  .cover-strip { position: absolute; z-index: 2; left: 0; top: 52mm; width: 166mm; height: 21mm; padding: 4.5mm 13mm; background: linear-gradient(105deg, #e3242d, #a90812); font-size: 21pt; font-weight: 900; line-height: 1; letter-spacing: -1px; }
+  .cover-strip:after { content: ""; position: absolute; right: -12mm; top: 0; width: 14mm; height: 21mm; background: #a90812; clip-path: polygon(0 0,100% 0,0 100%); }
+  .cover-subject { position: relative; z-index: 2; margin-top: 74mm; max-width: 170mm; font-size: 55pt; line-height: .93; letter-spacing: -3px; font-weight: 900; text-transform: uppercase; overflow-wrap: anywhere; }
+  .cover-edition { position: relative; z-index: 2; margin-top: 9mm; font-size: 19pt; font-weight: 800; letter-spacing: 1px; }
+  .cover-rule { position: relative; z-index: 2; width: 53mm; height: 3px; margin-top: 6mm; background: #e4202a; }
+  .cover-kicker { position: relative; z-index: 2; max-width: 126mm; margin-top: 10mm; font-size: 16pt; line-height: 1.22; font-weight: 800; }
+  .cover-language { position: relative; z-index: 2; margin-top: 5mm; color: #d6d6d6; font-size: 9pt; font-weight: 700; letter-spacing: .6pt; }
+  .cover .copyright { position: absolute; z-index: 2; left: 13mm; bottom: 13mm; color: #f2f2f2; font-size: 10pt; font-weight: 700; }
   .front { page-break-after: always; padding-top: 8mm; }
   .front h2 { font-family: Arial, sans-serif; color: #0b0c10; border-left: 5px solid #d71920; padding-left: 4mm; }
   .front-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin-top: 8mm; }
@@ -50,12 +59,20 @@
 <body>
   <div class="watermark">AR PUBLICATION</div>
   <section class="cover">
-    <div class="brand">AR PUBLICATION</div>
-    <div class="cover-kicker">CHAPTER-WISE PYQs · DETAILED SOLUTIONS</div>
-    <h1>SelectionBook<br>of RRB</h1>
-    <div class="subject">{{ subject }}</div>
-    <div class="language">{{ 'Hindi Edition' if language == 'hindi' else 'English Edition' }}</div>
-    <div class="cover-rule"></div><div class="copyright">© AR Publication · All rights reserved</div>
+    {% if cover_theme == 'biology' %}
+    <svg class="cover-art top" viewBox="0 0 520 260" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3"><path d="M-20 34 C80 196 181 -80 290 98 S472 274 548 76"/><path d="M-20 73 C86 235 181 -40 290 137 S472 313 548 115"/>{% for x in range(10, 520, 28) %}<path d="M{{ x }} 45 l18 33" opacity=".65"/>{% endfor %}</g></svg>
+    <svg class="cover-art bottom" viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="310" cy="252" r="175" stroke-width="4"/><circle cx="310" cy="252" r="95" stroke-width="3"/><ellipse cx="310" cy="252" rx="45" ry="30" stroke-width="3"/>{% for x, y, r in [(172,168,18),(412,156,13),(440,265,20),(173,339,12),(266,413,17),(93,272,15)] %}<circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}" stroke-width="3"/>{% endfor %}<path d="M82 222c80-72 135 20 211-29s106-104 171-57M95 310c82 41 132-37 201-4s107 97 174 40" stroke-width="3" opacity=".65"/></g></svg>
+    {% else %}
+    <svg class="cover-art general" viewBox="0 0 500 700" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="355" cy="190" r="150"/><circle cx="355" cy="190" r="108"/><path d="M25 560L480 105M-30 460L425 5M95 700L550 245M110 80h320M70 380h385"/>{% for n in range(7) %}<circle cx="{{ 100 + n * 55 }}" cy="{{ 540 - n * 41 }}" r="12"/>{% endfor %}</g></svg>
+    {% endif %}
+    <div class="cover-brand"><span class="ar-mark" aria-hidden="true"></span><span>BY AR PUBLICATION</span></div>
+    <div class="cover-strip">SelectionBook of RRB</div>
+    <div class="cover-subject">{{ subject }}</div>
+    <div class="cover-edition">2026–27 EDITION</div>
+    <div class="cover-rule"></div>
+    <div class="cover-kicker">Chapter-wise PYQs with<br>Detailed Solutions</div>
+    <div class="cover-language">{{ 'HINDI EDITION' if language == 'hindi' else 'ENGLISH EDITION' }}</div>
+    <div class="copyright">© AR Publication</div>
   </section>
   <section class="front">
     <h2>About this book</h2>
