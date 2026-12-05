@@ -321,8 +321,13 @@ def redraw_visuals(source: Path, data: dict, asset_dir: Path):
 
 def download_source(file_id: str, source_url: str, destination: Path, token: str):
     if source_url:
-        # gdown handles standard Google Drive sharing URLs and its large-file confirmation flow.
-        downloaded = gdown.download(url=source_url, output=str(destination), fuzzy=True, quiet=False)
+        # Use the file ID rather than gdown's newer `fuzzy` option so the prebuilt renderer image
+        # works with both older and newer gdown releases.
+        match = re.search(r"/(?:file|document)/d/([A-Za-z0-9_-]+)|[?&]id=([A-Za-z0-9_-]+)", source_url)
+        if not match:
+            raise RuntimeError("Google Drive link must be a shared file link containing a file ID.")
+        drive_id = next(group for group in match.groups() if group)
+        downloaded = gdown.download(id=drive_id, output=str(destination), quiet=False)
         if not downloaded or not destination.exists() or destination.stat().st_size == 0:
             raise RuntimeError("Google Drive PDF could not be downloaded. Set sharing to Anyone with the link.")
     else:
