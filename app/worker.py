@@ -5,6 +5,7 @@ import sys
 import re
 import time
 import unicodedata
+from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import ceil
 from pathlib import Path
@@ -360,6 +361,66 @@ def send_document_with_retry(token: str, chat_id: str, document: Path, attempts:
     raise RuntimeError(f"Telegram could not receive {document.name} after {attempts} attempts: {last_error}")
 
 
+def send_message(token: str, chat_id: str, text: str):
+    """Send a plain status/link message without exposing input-file metadata."""
+    response = httpx.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+        timeout=30,
+    )
+    response.raise_for_status()
+
+
+def release_for_large_outputs() -> dict:
+    """Create one private GitHub Release for this run and return its upload endpoint.
+
+    Release assets are intentional durable output storage.  Actions artifacts are not used here:
+    they are temporary build artifacts and can expire.
+    """
+    repository = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not repository or not run_id or not token:
+        raise RuntimeError("GitHub output storage is not configured for this workflow run.")
+
+    tag = f"selectionbook-output-{run_id}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    response = httpx.post(
+        f"https://api.github.com/repos/{repository}/releases",
+        headers=headers,
+        json={
+            "tag_name": tag,
+            "name": "SelectionBook output",
+            "body": "Generated book files.",
+            "draft": False,
+            "prerelease": False,
+            "generate_release_notes": False,
+        },
+        timeout=60,
+    )
+    response.raise_for_status()
+    release = response.json()
+    release["_headers"] = headers
+    return release
+
+
+def upload_release_asset(release: dict, document: Path) -> str:
+    """Upload an output document and return GitHub's authenticated download URL."""
+    upload_url = release["upload_url"].split("{")[0]
+    response = httpx.post(
+        f"{upload_url}?name={quote(document.name)}",
+        headers={**release["_headers"], "Content-Type": "application/octet-stream"},
+        content=document.read_bytes(),
+        timeout=600,
+    )
+    response.raise_for_status()
+    return response.json()["browser_download_url"]
+
+
 def main():
     file_id, chat_id = sys.argv[1], sys.argv[2]
     source_url = sys.argv[3] if len(sys.argv) > 3 else ""
@@ -372,10 +433,20 @@ def main():
     (work / "questions.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     from app.render import render_all
     render_all(data, Path("output"))
+    release = None
     for item in Path("output").glob("*"):
         if item.stat().st_size > 50 * 1024 * 1024:
-            raise RuntimeError(f"Output {item.name} exceeds Telegram's 50 MB limit.")
-        send_document_with_retry(token, chat_id, item)
+            if release is None:
+                release = release_for_large_outputs()
+            url = upload_release_asset(release, item)
+            send_message(
+                token,
+                chat_id,
+                "Your SelectionBook output is over Telegram's 50 MB limit. "
+                "Download it securely from GitHub:\n" + url,
+            )
+        else:
+            send_document_with_retry(token, chat_id, item)
 
 
 if __name__ == "__main__":
