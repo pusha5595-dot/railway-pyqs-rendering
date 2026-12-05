@@ -226,7 +226,11 @@ def extract(pdf_path: Path) -> dict:
 
 
 SVG_PROMPT = """Redraw this exam diagram as a precise, clean, standalone SVG.
-Keep every label, line, number, arrow, axis, table cell and geometric relation visible.
+Keep every label, line, number, arrow, axis, table cell and geometric relation visible. Preserve
+the source diagram's proportions exactly: never stretch, squash, or use non-uniform scaling.
+Use a true SVG <circle> for a source circle. For a pie chart, use equal-radius circular arcs around
+one common centre; never draw a pie chart as an ellipse. Keep charts, maps, geometry and all other
+shapes in their original aspect ratio. Set preserveAspectRatio="xMidYMid meet".
 Return SVG markup only: no Markdown fences, no explanation, no external image/font/link/script,
 and no document title, source filename, URL, watermark, or attribution."""
 
@@ -248,8 +252,14 @@ def clean_svg(raw: str) -> str:
     svg = re.sub(r"^```(?:svg|xml)?\s*|\s*```$", "", raw.strip(), flags=re.I)
     if not svg.startswith("<svg") or re.search(r"<(?:script|foreignObject)\b|(?:href|src)=['\"](?:https?:|//)", svg, re.I):
         raise ValueError("Model did not return a safe standalone SVG")
-    ElementTree.fromstring(svg)  # Reject malformed XML before embedding it into the output.
-    return svg
+    root = ElementTree.fromstring(svg)  # Reject malformed XML before embedding it into the output.
+    root.set("preserveAspectRatio", "xMidYMid meet")
+    for element in root.iter():
+        transform = element.attrib.get("transform", "")
+        for x_scale, y_scale in re.findall(r"scale\(\s*([-+]?\d*\.?\d+)\s*[, ]\s*([-+]?\d*\.?\d+)", transform):
+            if abs(float(x_scale) - float(y_scale)) > 0.00001:
+                raise ValueError("SVG uses non-uniform scaling")
+    return ElementTree.tostring(root, encoding="unicode")
 
 
 def is_real_visual(image) -> bool:
