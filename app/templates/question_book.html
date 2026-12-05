@@ -1,36 +1,72 @@
 <!doctype html>
-<html lang="{{ 'hi' if language == 'HINDI' else 'en' }}">
+<html lang="{{ 'hi' if language == 'hindi' else 'en' }}">
 <head>
 <meta charset="utf-8">
 <style>
-  @page { size: A4; margin: 11mm; }
+  @page { size: A4; margin: 13mm 12mm 16mm; @bottom-center { content: "© AR Publication  ·  " counter(page); color: #777; font-size: 8pt; } }
+  @page cover { size: A4; margin: 0; @bottom-center { content: ""; } }
   * { box-sizing: border-box; }
-  body { font-family: {% if language == 'hindi' %}"Noto Sans Devanagari", sans-serif{% else %}"Noto Sans", sans-serif{% endif %}; color: #1d2633; font-size: 10.5pt; line-height: 1.55; }
-  .masthead { color: #6e43dc; font-size: 8pt; font-weight: 700; margin-bottom: 7mm; }
-  .card { border: 1.4px solid #d9e4f0; border-radius: 15px; padding: 7mm; margin: 0 0 8mm; break-inside: avoid; }
+  body { font-family: {% if language == 'hindi' %}"Noto Sans Devanagari", sans-serif{% else %}"Noto Sans", sans-serif{% endif %}; color: #151515; font-size: 10.5pt; line-height: 1.55; }
+  .watermark { position: fixed; z-index: -1; top: 42%; left: 5%; color: #df1f26; opacity: .055; font-family: Arial, sans-serif; font-size: 54pt; font-weight: 900; transform: rotate(-28deg); letter-spacing: 4pt; }
+  .cover { page: cover; height: 297mm; background: #0b0c10; color: #fff; padding: 22mm 18mm; position: relative; page-break-after: always; }
+  .cover:before { content: ""; position: absolute; top: 0; right: 0; width: 38%; height: 100%; background: #d71920; clip-path: polygon(44% 0,100% 0,100% 100%,0 100%); }
+  .brand { position: relative; color: #fff; font-family: Arial, sans-serif; font-size: 13pt; font-weight: 800; letter-spacing: 1.2pt; }
+  .cover-kicker { position: relative; margin-top: 44mm; color: #ef4348; font-size: 10pt; font-weight: 800; letter-spacing: 1pt; }
+  .cover h1 { position: relative; font-family: Arial, sans-serif; max-width: 142mm; margin: 6mm 0 3mm; color: white; font-size: 39pt; line-height: 1.05; letter-spacing: -.8pt; }
+  .cover .subject { position: relative; display: inline-block; background: #fff; color: #111; padding: 4mm 7mm; font-family: Arial, sans-serif; font-weight: 900; font-size: 22pt; }
+  .cover .language { position: relative; margin-top: 8mm; color: #f4f4f4; font-size: 13pt; }
+  .cover .cover-rule { position: absolute; left: 18mm; bottom: 25mm; width: 78mm; height: 3px; background: #e21d25; }
+  .cover .copyright { position: absolute; left: 18mm; bottom: 15mm; color: #d5d5d5; font-size: 9pt; }
+  .front { page-break-after: always; padding-top: 8mm; }
+  .front h2 { font-family: Arial, sans-serif; color: #0b0c10; border-left: 5px solid #d71920; padding-left: 4mm; }
+  .front-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin-top: 8mm; }
+  .front-card { border: 1px solid #dedede; border-top: 4px solid #d71920; padding: 5mm; background: #fff; }
+  .front-card strong { color: #d71920; }
+  .toc-row { display: flex; justify-content: space-between; border-bottom: 1px dotted #aaa; padding: 3mm 0; }
+  .toc-row a { color: #151515; text-decoration: none; font-weight: 700; }
+  .toc-page:after { content: target-counter(attr(href), page); color: #d71920; font-weight: 800; }
+  .masthead { color: #d71920; font-size: 8pt; font-weight: 800; letter-spacing: .5pt; margin-bottom: 7mm; }
+  .card { border: 1.2px solid #d5d5d5; border-radius: 3mm; padding: 7mm; margin: 0 0 8mm; break-inside: avoid; background: #fff; }
   .question { display: flex; gap: 4mm; font-weight: 700; font-size: 12pt; line-height: 1.52; }
   .question-text { flex: 1; min-width: 0; }
-  .exam { color: #6e43dc; font-size: 8.5pt; font-weight: 700; margin: 2.5mm 0 3mm 15mm; }
-  .chapter { background: #edf7ff; border-left: 4px solid #079bc7; color: #075b79; font-size: 11pt; font-weight: 800; padding: 3mm 4mm; margin: 0 0 5mm; border-radius: 2mm; break-after: avoid; }
-  .number { background: linear-gradient(135deg,#8247ee,#5c32cd); color: white; min-width: 11mm; height: 11mm; padding-top: 1.5mm; border-radius: 4mm; text-align: center; line-height: 1.2; }
+  .exam { color: #d71920; font-size: 8.5pt; font-weight: 800; margin: 2.5mm 0 3mm 15mm; }
+  .chapter { background: #0b0c10; color: #fff; font-size: 12pt; font-weight: 800; padding: 4mm 5mm; margin: 0 0 5mm; border-left: 6px solid #d71920; break-after: avoid; }
+  .number { background: #d71920; color: white; min-width: 11mm; height: 11mm; padding-top: 1.5mm; border-radius: 1.5mm; text-align: center; line-height: 1.2; }
   .visual { display: block; max-width: 95%; max-height: 80mm; margin: 4mm auto; }
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 5mm 0; }
-  .option { border: 1px solid #e1e5e9; border-radius: 4mm; padding: 2.5mm 3mm; line-height: 1.5; }
+  .option { border: 1px solid #dedede; border-radius: 2mm; padding: 2.5mm 3mm; line-height: 1.5; }
   .badge { display: inline-block; width: 6mm; height: 6mm; border-radius: 50%; color: white; text-align: center; line-height: 6mm; font-weight: 800; margin-right: 2mm; }
-  .a { background:#ee2e6b }.b { background:#8744e5 }.c { background:#079bc7 }.d { background:#fb911e }
-  .answer { font-weight: 800; margin: 2mm 0; color:#374151; }
-  .solution { background: #eee8ff; border-left: 4px solid #8044e5; border-radius: 3mm; padding: 4mm; line-height: 1.45; }
-  .solution strong { color:#6335c9; }
+  .a,.b,.c,.d { background:#d71920 }
+  .answer { font-weight: 800; margin: 2mm 0; color:#151515; }
+  .solution { background: #f7f7f7; border-left: 4px solid #d71920; border-radius: 1mm; padding: 4mm; line-height: 1.45; }
+  .solution strong { color:#a7080e; }
   .solution-section { margin-top: 2mm; }
   .solution-section:first-child { margin-top: 0; }
   .solution-section p { margin: .5mm 0 0; }
 </style>
 </head>
 <body>
-  <div class="masthead">{{ title }}</div>
+  <div class="watermark">AR PUBLICATION</div>
+  <section class="cover">
+    <div class="brand">AR PUBLICATION</div>
+    <div class="cover-kicker">CHAPTER-WISE PYQs · DETAILED SOLUTIONS</div>
+    <h1>SelectionBook<br>of RRB</h1>
+    <div class="subject">{{ subject }}</div>
+    <div class="language">{{ 'Hindi Edition' if language == 'hindi' else 'English Edition' }}</div>
+    <div class="cover-rule"></div><div class="copyright">© AR Publication · All rights reserved</div>
+  </section>
+  <section class="front">
+    <h2>About this book</h2>
+    <div class="front-grid"><div class="front-card"><strong>Chapter-wise practice</strong><br>Questions follow the subject sequence and retain their original chapter grouping.</div><div class="front-card"><strong>Exam context</strong><br>Every question shows the exam name, date and shift in English.</div><div class="front-card"><strong>Detailed solutions</strong><br>Correct option, option review, exam note and final answer are formatted separately.</div><div class="front-card"><strong>Visual clarity</strong><br>Required diagrams are recreated as clean standalone visuals.</div></div>
+  </section>
+  <section class="front">
+    <h2>Contents</h2>
+    {% for chapter in chapters %}<div class="toc-row"><a href="#{{ chapter.anchor }}">{{ chapter.name }} <small>({{ chapter.count }} questions)</small></a><a class="toc-page" href="#{{ chapter.anchor }}"></a></div>{% endfor %}
+  </section>
+  <div class="masthead">SELECTIONBOOK OF RRB · {{ subject }} · AR PUBLICATION</div>
   {% for q in questions %}
   {% if q.chapter and (loop.first or q.chapter != loop.previtem.chapter) %}
-  <div class="chapter">{% if language == 'hindi' %}अध्याय:{% else %}Chapter:{% endif %} {{ q.chapter }}</div>
+  <div class="chapter" id="{{ q.chapter_anchor }}">{% if language == 'hindi' %}अध्याय:{% else %}Chapter:{% endif %} {{ q.chapter }}</div>
   {% endif %}
   <article class="card">
     <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ q.question }}</span></div>
