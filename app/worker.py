@@ -30,6 +30,12 @@ Do not drop, merge away, or guess any qualifier; leave a field empty only when i
 not take these values from a cover page when the question has its own line. Identify each visible
 chapter/section heading and attach the current chapter to every question beneath it. Preserve the
 source ordering and chapter boundaries exactly.
+For every question also return exam_line_english: a faithful English rendering of only the visible
+question-level exam metadata, in its original information order, using " · " separators. This is
+the exact line that will be printed. Never infer or append a qualification from general knowledge.
+For example, if the source says only RRB Group D with date/shift, exam_line_english must not add
+Graduate, Undergraduate, CBT 1, CBT 2, or any other qualifier. Include a level/stage only when
+that exact qualification is visibly present beside that question.
 Produce two clean, independent editions for every field:
 - english_question, each option.english, and english_explanation must contain English only.
 - hindi_question, each option.hindi, and hindi_explanation must contain Hindi only.
@@ -67,7 +73,7 @@ SCHEMA = {
         "questions": {"type": "array", "items": {
         "type": "object", "properties": {
             "number": {"type": "integer"}, "source_page": {"type": "integer"},
-            "exam_name_english": {"type": "string"}, "exam_level_english": {"type": "string"}, "exam_stage_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"},
+            "exam_name_english": {"type": "string"}, "exam_level_english": {"type": "string"}, "exam_stage_english": {"type": "string"}, "exam_date_english": {"type": "string"}, "exam_shift_english": {"type": "string"}, "exam_line_english": {"type": "string"},
             "chapter_english": {"type": "string"}, "chapter_hindi": {"type": "string"},
             "english_question": {"type": "string"}, "hindi_question": {"type": "string"},
             "options": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "english": {"type": "string"}, "hindi": {"type": "string"}}, "required": ["label", "english", "hindi"]}},
@@ -79,7 +85,7 @@ SCHEMA = {
                 "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "selectionbook_concept": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
             }, "required": ["correct_option_reason", "options_review", "selectionbook_concept", "exam_tip", "conclusion"]},
             "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
-        }, "required": ["number", "source_page", "exam_name_english", "exam_level_english", "exam_stage_english", "exam_date_english", "exam_shift_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
+        }, "required": ["number", "source_page", "exam_name_english", "exam_level_english", "exam_stage_english", "exam_date_english", "exam_shift_english", "exam_line_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
     }}}, "required": ["subject_english", "subject_hindi", "exam_name_english", "exam_name_hindi", "questions"]
 }
 
