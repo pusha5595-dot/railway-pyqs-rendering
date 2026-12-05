@@ -1,5 +1,6 @@
 """Branded bilingual HTML/PDF and DOCX renderer."""
 import base64
+import re
 from pathlib import Path
 
 from docx import Document
@@ -10,6 +11,18 @@ from jinja2 import select_autoescape
 from weasyprint import HTML
 
 ROOT = Path(__file__).parent
+SUPERSCRIPTS = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
+
+
+def normalize_math_notation(value: str) -> str:
+    """Render common plain-text maths as readable Unicode in both PDF and DOCX."""
+    if not isinstance(value, str):
+        return value
+    value = re.sub(r"(?:\\)?sqrt\s*\{([^{}]+)\}", r"√(\1)", value, flags=re.I)
+    value = re.sub(r"(?:\\)?sqrt\s*\(", "√(", value, flags=re.I)
+    value = re.sub(r"\^\{([0-9+\-=()]+)\}", lambda match: match.group(1).translate(SUPERSCRIPTS), value)
+    return re.sub(r"\^([0-9+\-=()]+)", lambda match: match.group(1).translate(SUPERSCRIPTS), value)
+
 
 
 def cover_theme(subject: str) -> str:
@@ -84,19 +97,20 @@ def solution_sections(raw: dict, language: str, subject: str) -> list[dict]:
                 "conclusion": "अंतिम उत्तर",
             }
         )
-    return [{"label": label, "text": explanation.get(key, "").strip()} for key, label in labels.items() if explanation.get(key, "").strip()]
+    return [{"label": label, "text": normalize_math_notation(explanation.get(key, "").strip())} for key, label in labels.items() if explanation.get(key, "").strip()]
 
 
 def localized_questions(data: dict, language: str):
     for raw in data["questions"]:
         yield {
             "number": raw["number"],
-            "question": raw[f"{language}_question"],
-            "options": [{"label": option["label"], "text": option[language]} for option in raw["options"]],
+            "question": normalize_math_notation(raw[f"{language}_question"]),
+            "options": [{"label": option["label"], "text": normalize_math_notation(option[language])} for option in raw["options"]],
             "answer_label": raw["answer_label"],
             "solution_sections": solution_sections(raw, language, data.get("subject_english", "")),
             # The exam name is deliberately English in both editions, as requested.
             "exam_name": raw.get("exam_name_english") or data.get("exam_name_english", ""),
+            "exam_line": raw.get("exam_line_english") or raw.get("exam_name_english") or data.get("exam_name_english", ""),
             "exam_level": raw.get("exam_level_english", ""),
             "exam_stage": raw.get("exam_stage_english", ""),
             "exam_date": raw.get("exam_date_english", ""),
@@ -151,14 +165,8 @@ def render_docx(questions: list[dict], language: str, destination: Path, subject
             chapter_label = "अध्याय" if language == "hindi" else "Chapter"
             document.add_heading(f"{chapter_label}: {item['chapter']}", level=1)
         document.add_heading(f"{item['number']}. {item['question']}", level=2)
-        if item["exam_name"]:
-            identity = " ".join(part for part in (item["exam_name"], item["exam_level"], item["exam_stage"]) if part)
-            details = [identity]
-            if item["exam_date"]:
-                details.append(item["exam_date"])
-            if item["exam_shift"]:
-                details.append(item["exam_shift"])
-            document.add_paragraph(" | ".join(details))
+        if item["exam_line"]:
+            document.add_paragraph(item["exam_line"])
         for visual in item["visual_assets"]:
             # DOCX receives a rasterized rendition, but only from the newly created SVG—not the input PDF.
             svg = Path(visual)
