@@ -43,7 +43,12 @@ def bundled_cover(theme: str) -> str:
     return destination.resolve().as_uri()
 
 
-def solution_sections(raw: dict, language: str) -> list[dict]:
+def is_math_or_reasoning(subject: str) -> bool:
+    subject = subject.casefold()
+    return any(term in subject for term in ("math", "mathematics", "reasoning", "quantitative", "aptitude", "गणित", "तर्क"))
+
+
+def solution_sections(raw: dict, language: str, subject: str) -> list[dict]:
     """Keep the source solution's useful structure instead of flattening it into one paragraph."""
     explanation = raw.get(f"{language}_explanation", {})
     if isinstance(explanation, str):
@@ -64,6 +69,21 @@ def solution_sections(raw: dict, language: str) -> list[dict]:
             "conclusion": "अंतिम उत्तर",
         }
     )
+    if is_math_or_reasoning(subject):
+        labels = (
+            {
+                "correct_option_reason": "Solution",
+                "selectionbook_concept": "SelectionBook Concept",
+                "exam_tip": "Remember",
+                "conclusion": "Final answer",
+            }
+            if language == "english" else {
+                "correct_option_reason": "हल",
+                "selectionbook_concept": "SelectionBook Concept",
+                "exam_tip": "याद रखें",
+                "conclusion": "अंतिम उत्तर",
+            }
+        )
     return [{"label": label, "text": explanation.get(key, "").strip()} for key, label in labels.items() if explanation.get(key, "").strip()]
 
 
@@ -74,7 +94,7 @@ def localized_questions(data: dict, language: str):
             "question": raw[f"{language}_question"],
             "options": [{"label": option["label"], "text": option[language]} for option in raw["options"]],
             "answer_label": raw["answer_label"],
-            "solution_sections": solution_sections(raw, language),
+            "solution_sections": solution_sections(raw, language, data.get("subject_english", "")),
             # The exam name is deliberately English in both editions, as requested.
             "exam_name": raw.get("exam_name_english") or data.get("exam_name_english", ""),
             "exam_level": raw.get("exam_level_english", ""),
@@ -132,15 +152,12 @@ def render_docx(questions: list[dict], language: str, destination: Path, subject
             document.add_heading(f"{chapter_label}: {item['chapter']}", level=1)
         document.add_heading(f"{item['number']}. {item['question']}", level=2)
         if item["exam_name"]:
-            details = [f"Exam: {item['exam_name']}"]
-            if item["exam_level"]:
-                details.append(f"Level: {item['exam_level']}")
-            if item["exam_stage"]:
-                details.append(f"Stage: {item['exam_stage']}")
+            identity = " ".join(part for part in (item["exam_name"], item["exam_level"], item["exam_stage"]) if part)
+            details = [identity]
             if item["exam_date"]:
-                details.append(f"Date: {item['exam_date']}")
+                details.append(item["exam_date"])
             if item["exam_shift"]:
-                details.append(f"Shift: {item['exam_shift']}")
+                details.append(item["exam_shift"])
             document.add_paragraph(" | ".join(details))
         for visual in item["visual_assets"]:
             # DOCX receives a rasterized rendition, but only from the newly created SVG—not the input PDF.
