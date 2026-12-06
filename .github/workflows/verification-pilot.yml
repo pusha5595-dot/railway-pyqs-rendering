@@ -1,0 +1,80 @@
+name: Audit saved SelectionBook pilot
+"on":
+  push:
+    branches: [selectionbook-verification-pilot]
+    paths: [.github/workflows/verification-pilot.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install source audit dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin
+          python -m pip install PyMuPDF gdown
+      - name: Compare a 25-page sample with saved checkpoints
+        env:
+          GITHUB_TOKEN: "${{ github.token }}"
+          PILOT_JOB_ID: "356184765"
+        run: |
+          python - <<'PY'
+          import gzip
+          import json
+          import os
+          import re
+          import tempfile
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          import fitz
+          import gdown
+          from app.coverage import question_issues, source_inventory
+
+          def read_checkpoint(filename):
+              repo = os.environ["GITHUB_REPOSITORY"]
+              job = os.environ["PILOT_JOB_ID"]
+              url = f"https://api.github.com/repos/{repo}/contents/selectionbook-jobs/{job}/{filename}?ref=selectionbook-job-storage"
+              headers = {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+                         "Accept": "application/vnd.github.raw+json"}
+              with urlopen(Request(url, headers=headers), timeout=60) as reply:
+                  return json.loads(gzip.decompress(reply.read()))
+
+          manifest = read_checkpoint("manifest.json")
+          source = manifest["source_url"]
+          match = re.search(r"/(?:file|document)/d/([A-Za-z0-9_-]+)|[?&]id=([A-Za-z0-9_-]+)", source)
+          if not match:
+              raise SystemExit("The stored source link needs review.")
+          drive_id = next(value for value in match.groups() if value)
+          with tempfile.TemporaryDirectory() as directory:
+              pdf = Path(directory) / "input.pdf"
+              try:
+                  downloaded = gdown.download(id=drive_id, output=str(pdf), quiet=True)
+              except Exception:
+                  raise SystemExit("The stored source could not be downloaded.") from None
+              if not downloaded:
+                  raise SystemExit("The stored source could not be downloaded.")
+              with fitz.open(pdf) as document:
+                  assert len(document) == manifest["total_pages"]
+                  page_count = 0
+                  for batch in (2, 25, 65, 100, manifest["total_batches"]):
+                      batch_size = manifest["pages_per_run"]
+                      start = (batch - 1) * batch_size
+                      expected = source_inventory(document, start, min(start + 5, len(document)))
+                      data = read_checkpoint(f"batch-{batch:04}.json")
+                      saved = [q for q in data["questions"] if q["source_page"] in expected]
+                      issues = question_issues(expected, saved)
+                      page_count += len(expected)
+                      print(f"Pages {start + 1}–{start + len(expected)}: "
+                            f"{sum(len(p['numbers']) for p in expected.values())} detected source markers, "
+                            f"{len(saved)} saved questions, {len(issues)} pages require review", flush=True)
+                      print(json.dumps(issues, ensure_ascii=False), flush=True)
+                  print(f"Source comparison completed for {page_count} pages.")
+          PY
+
