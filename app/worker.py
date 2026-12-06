@@ -7,6 +7,7 @@ import time
 import unicodedata
 import base64
 import gzip
+import hashlib
 from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from math import ceil
@@ -18,12 +19,18 @@ import gdown
 import httpx
 from google import genai
 from google.genai import types
+from app.coverage import assign_source_ids, question_issues, source_inventory
+from app.figures import figure_bounds, isolated_svg, normalize_svg, verify_figure
 
 # The SDK forwards this value as milliseconds.  Passing `180` created a one-second deadline,
 # which Gemini rejects (its minimum is ten seconds). Three minutes is 180,000 milliseconds.
 MODEL_TIMEOUT = types.HttpOptions(timeout=180_000)
 
 SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
+Use Unicode for simple math symbols. For fractions, nested or indexed radicals, and complex
+exponents use LaTeX inside dollar delimiters, preserving the exact source math.
+For every visual include placement question, option, or solution, and the option label when
+placement is option. Include charts, tables, and diagram-based answer choices.
 Return JSON only, matching the schema. Identify subject_english and subject_hindi from the visible
 book cover/chapter headers (for example, Biology/जीव विज्ञान). Return JSON only, matching the schema. Identify the exam name exactly from the visible document
 header and attach it to every question. Include source_page as the 1-based page number within the
@@ -99,7 +106,7 @@ SCHEMA = {
             "hindi_explanation": {"type": "object", "properties": {
                 "correct_option_reason": {"type": "string"}, "options_review": {"type": "string"}, "selectionbook_concept": {"type": "string"}, "exam_tip": {"type": "string"}, "conclusion": {"type": "string"}
             }, "required": ["correct_option_reason", "options_review", "selectionbook_concept", "exam_tip", "conclusion"]},
-            "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}, "required": ["page", "bbox"]}}
+            "visuals": {"type": "array", "items": {"type": "object", "properties": {"page": {"type": "integer"}, "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}, "placement": {"type": "string", "enum": ["question", "option", "solution"]}, "option_label": {"type": "string"}}, "required": ["page", "bbox", "placement", "option_label"]}}
         }, "required": ["number", "source_page", "exam_name_english", "exam_level_english", "exam_stage_english", "exam_year_english", "exam_date_english", "exam_shift_english", "exam_line_english", "chapter_english", "chapter_hindi", "english_question", "hindi_question", "options", "answer_label", "english_explanation", "hindi_explanation", "visuals"]
     }}}, "required": ["subject_english", "subject_hindi", "exam_name_english", "exam_name_hindi", "questions"]
 }
@@ -135,7 +142,17 @@ def model_attempts():
             continue
 
 
-def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_path: Path) -> dict:
+class TruncatedChunk(ValueError):
+    pass
+
+
+class ReviewRequired(ValueError):
+    def __init__(self, issues):
+        self.issues = issues
+        super().__init__("Source verification requires review on page(s): " + ", ".join(map(str, sorted(issues))))
+
+
+def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_path: Path, targets: int) -> dict:
     """Try every key and every visible model before allowing one chunk to stop a job."""
     last_error = None
     # A Gemini uploaded-file handle belongs to one API key.  On a provider-capacity failure we
@@ -157,9 +174,15 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
                         model=model, contents=[
                             "The first PDF is book/chapter context only; do not extract questions from it. Extract questions only from the second PDF.",
                             context, uploaded, SYSTEM_PROMPT,
+                            f"Extract questions starting only on pages 1 through {targets} of the second PDF. "
+                            "Its last page may be continuation context. Read it for options, solutions and figures "
+                            "belonging to earlier questions. Use the page where each question starts.",
                         ],
                         config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384, http_options=MODEL_TIMEOUT),
                     )
+                    if any(getattr(item.finish_reason, "value", item.finish_reason) == "MAX_TOKENS"
+                           for item in (response.candidates or [])):
+                        raise TruncatedChunk("Gemini stopped at its output token limit")
                     candidate = json.loads(response.text)
                     if isinstance(candidate.get("questions"), list):
                         # Canonical Unicode prevents broken Devanagari matra/conjunct sequences in PDF renderers.
@@ -177,6 +200,8 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
                             for visual in question.get("visuals", []):
                                 visual["page"] += page_offset
                         return candidate
+                except TruncatedChunk:
+                    raise
                 except Exception as error:
                     print(f"Gemini extract failed: chunk={chunk_path.name} key_slot={key_slot} model={model} error={type(error).__name__}: {error}", flush=True)
                     last_error = error
@@ -201,12 +226,26 @@ def extract(pdf_path: Path, first_page: int = 0, last_page: int | None = None) -
     context.save(context_path)
     chunks = []
     final_page = min(last_page if last_page is not None else len(source), len(source))
-    for index, start in enumerate(range(first_page, final_page, pages_per_chunk)):
-        chunk = fitz.open()
-        chunk.insert_pdf(source, from_page=start, to_page=min(start + pages_per_chunk, len(source)) - 1)
-        chunk_path = chunks_dir / f"pages-{index + 1}.pdf"
-        chunk.save(chunk_path)
-        chunks.append((chunk_path, start))
+    def save_chunk(start, end):
+        chunk_path = chunks_dir / f"pages-{start + 1}-{end}.pdf"
+        with fitz.open() as chunk:
+            with fitz.open(pdf_path) as original:
+                chunk.insert_pdf(original, from_page=start, to_page=min(end, len(original) - 1))
+            chunk.save(chunk_path)
+        return chunk_path
+
+    def read_range(chunk_start, chunk_end, rotated_keys):
+        chunk_path = save_chunk(chunk_start, chunk_end)
+        try:
+            return [extract_chunk(rotated_keys, chunk_path, chunk_start, context_path, chunk_end - chunk_start)]
+        except TruncatedChunk:
+            if chunk_end - chunk_start == 1:
+                raise ReviewRequired({chunk_start + 1: ["extraction exceeded the model's output limit"]})
+            midpoint = (chunk_start + chunk_end) // 2
+            return read_range(chunk_start, midpoint, rotated_keys) + read_range(midpoint, chunk_end, rotated_keys)
+
+    chunks = [(start, min(start + pages_per_chunk, final_page))
+              for start in range(first_page, final_page, pages_per_chunk)]
 
     candidates = []
     # Low-RPM free-tier models reject large bursts. Two concurrent chunks still use multiple
@@ -214,38 +253,20 @@ def extract(pdf_path: Path, first_page: int = 0, last_page: int | None = None) -
     max_parallel = max(1, int(os.getenv("MAX_PARALLEL_CHUNKS", "2")))
     with ThreadPoolExecutor(max_workers=min(max_parallel, len(chunks))) as executor:
         futures = [
-            executor.submit(extract_chunk, keys[index % len(keys):] + keys[:index % len(keys)], chunk_path, offset, context_path)
-            for index, (chunk_path, offset) in enumerate(chunks)
+            executor.submit(read_range, start, end, keys[index % len(keys):] + keys[:index % len(keys)])
+            for index, (start, end) in enumerate(chunks)
         ]
         for future in as_completed(futures):
-            candidates.append(future.result())
+            candidates.extend(future.result())
 
-    def has_content(value):
-        if isinstance(value, str):
-            return bool(value.strip())
-        if isinstance(value, dict):
-            return any(has_content(item) for item in value.values())
-        if isinstance(value, list):
-            return any(has_content(item) for item in value)
-        return bool(value)
-
-    def completeness(question):
-        return sum(has_content(question.get(field)) for field in ("english_question", "hindi_question", "english_explanation", "hindi_explanation")) + len(question.get("options", []))
-
-    merged = {}
-    for candidate in candidates:
-        for question in candidate["questions"]:
-            number, source_page = question.get("number"), question.get("source_page")
-            identity = (source_page, number)
-            if isinstance(number, int) and isinstance(source_page, int) and (identity not in merged or completeness(question) > completeness(merged[identity])):
-                merged[identity] = question
     # Question-level metadata wins; document-level metadata only fills a genuinely missing value.
     def title(field):
         return next((item.get(field, "").strip() for item in candidates if item.get(field, "").strip()), "")
 
     document_exam_english = title("exam_name_english")
     document_exam_hindi = title("exam_name_hindi")
-    questions = [merged[identity] for identity in sorted(merged)]
+    questions = [q for candidate in candidates for q in candidate["questions"]]
+    source.close()
     for question in questions:
         question["exam_name_english"] = question.get("exam_name_english", "").strip() or document_exam_english
 
@@ -325,49 +346,57 @@ def is_real_visual(image) -> bool:
     return False
 
 
-def redraw_visuals(source: Path, data: dict, asset_dir: Path):
-    asset_dir.mkdir(parents=True, exist_ok=True)
-    document = fitz.open(source)
-    for question in data["questions"]:
-        question["visual_assets"] = []
-        for index, visual in enumerate(question["visuals"]):
-            page_number = visual["page"] - 1
-            if not 0 <= page_number < len(document):
-                continue
-            page = document[page_number]
-            rect = page.rect
-            l, t, r, b = [max(0, min(1000, float(value))) for value in visual["bbox"]]
-            left, right = sorted((l, r)); top, bottom = sorted((t, b))
-            clip = fitz.Rect(rect.width*left/1000, rect.height*top/1000, rect.width*right/1000, rect.height*bottom/1000) & rect
-            if clip.is_empty or clip.width < 4 or clip.height < 4:
-                continue
-            crop = asset_dir / f"q{question['number']}-{index}-reference.png"
-            try:
-                page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip, alpha=False).save(crop)
-            except Exception:
-                # A malformed model bbox must never discard the extracted question batch.
-                crop.unlink(missing_ok=True)
-                continue
-            svg_file = asset_dir / f"q{question['number']}-{index}.svg"
-            last_error = None
-            image = types.Part.from_bytes(data=crop.read_bytes(), mime_type="image/png")
-            if not is_real_visual(image):
-                crop.unlink(missing_ok=True)
-                continue
-            for client, model in model_attempts():
+def redraw_visuals(source: Path, data: dict):
+    issues = {}
+    with fitz.open(source) as document:
+        for question in data["questions"]:
+            question["verified_visuals"] = []
+            for index, visual in enumerate(question.get("visuals", [])):
+                source_page = question["source_page"]
                 try:
-                    response = client.models.generate_content(
-                        model=model, contents=[SVG_PROMPT, image],
-                        config=types.GenerateContentConfig(http_options=MODEL_TIMEOUT),
-                    )
-                    svg_file.write_text(clean_svg(response.text), encoding="utf-8")
-                    question["visual_assets"].append(str(svg_file))
-                    break
-                except Exception as error:
-                    last_error = error
-            else:
-                raise RuntimeError(f"Could not redraw diagram for question {question['number']}: {last_error}")
-            crop.unlink(missing_ok=True)  # The source crop must never become a delivered artifact.
+                    page_number = visual["page"] - 1
+                    if not 0 <= page_number < len(document):
+                        raise ValueError("diagram source page is out of range")
+                    page = document[page_number]
+                    clip = figure_bounds(page, visual["bbox"])
+                    reference = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip, alpha=False).tobytes("png")
+                    image = types.Part.from_bytes(data=reference, mime_type="image/png")
+                    if not is_real_visual(image):
+                        raise ValueError("diagram crop could not be confirmed")
+                    try:
+                        svg = normalize_svg(isolated_svg(document, page_number, clip))
+                        verify_figure(reference, svg)
+                    except (ValueError, RuntimeError, ElementTree.ParseError):
+                        svg = redraw_scanned_figure(image, reference)
+                    role = visual.get("placement")
+                    if role not in {"question", "option", "solution"}:
+                        raise ValueError("diagram has no verified question, option or solution placement")
+                    option = visual.get("option_label", "").strip(" .()").casefold()
+                    if role == "option" and option not in {
+                        o["label"].strip(" .()").casefold() for o in question["options"]
+                    }:
+                        raise ValueError("diagram option label could not be matched")
+                    question["verified_visuals"].append({"index": index, "role": role, "option": option, "svg": svg})
+                except (ValueError, RuntimeError, TypeError, KeyError, ElementTree.ParseError) as error:
+                    issues.setdefault(source_page, []).append(f"question {question['number']} diagram {index + 1}: {error}")
+    return issues
+
+
+def redraw_scanned_figure(image, reference):
+    for attempt, (client, model) in enumerate(model_attempts()):
+        if attempt == 3:
+            break
+        try:
+            response = client.models.generate_content(
+                model=model, contents=[SVG_PROMPT, image],
+                config=types.GenerateContentConfig(http_options=MODEL_TIMEOUT),
+            )
+            svg = normalize_svg(response.text)
+            verify_figure(reference, svg)
+            return svg
+        except (ValueError, RuntimeError, ElementTree.ParseError):
+            continue
+    raise ValueError("SVG redraw needs visual review against the source")
 
 
 def download_source(file_id: str, source_url: str, destination: Path, token: str):
@@ -464,39 +493,42 @@ def load_checkpoint(job_id: str, name: str) -> dict | None:
     return json.loads(gzip.decompress(base64.b64decode(response.json()["content"])).decode())
 
 
-def checkpoint_visuals(data: dict):
-    """Keep recreated SVGs inside the checkpoint, never an input-PDF crop or filename."""
-    for question in data["questions"]:
-        svgs = []
-        for filename in question.pop("visual_assets", []):
-            svgs.append(Path(filename).read_text(encoding="utf-8"))
-        question["visual_svgs"] = svgs
-
-
 def restore_visuals(data: dict, asset_dir: Path):
     asset_dir.mkdir(parents=True, exist_ok=True)
     for question in data["questions"]:
-        question["visual_assets"] = []
-        for index, markup in enumerate(question.pop("visual_svgs", [])):
-            try:
-                # Old checkpoints were produced before strict SVG validation. Repair their size
-                # without treating one malformed visual as a reason to lose a full book render.
-                root = ElementTree.fromstring(markup)
-                if not root.tag.lower().endswith("svg") or any(node.tag.lower().endswith("script") for node in root.iter()):
-                    continue
-                root.set("preserveAspectRatio", "xMidYMid meet")
-                if not root.get("viewBox"):
-                    root.set("viewBox", "0 0 1000 600")
-                if not root.get("width"):
-                    root.set("width", "1000")
-                if not root.get("height"):
-                    root.set("height", "600")
-                normalized = ElementTree.tostring(root, encoding="unicode")
-            except (ElementTree.ParseError, TypeError, ValueError):
-                continue
-            path = asset_dir / f"q{question['number']}-{index}.svg"
-            path.write_text(normalized, encoding="utf-8")
-            question["visual_assets"].append(str(path))
+        question["located_visuals"] = []
+        for visual in question["verified_visuals"]:
+            question_id = question["source_id"].replace(":", "-")
+            path = asset_dir / f"q{question_id}-{visual['index']}.svg"
+            path.write_text(normalize_svg(visual["svg"]), encoding="utf-8")
+            question["located_visuals"].append({"path": str(path.resolve()), "role": visual["role"], "option": visual["option"]})
+
+
+def audit_batch(pdf_path, start, end, saved):
+    with fitz.open(pdf_path) as document:
+        inventory = source_inventory(document, start, end)
+    data = saved if saved is not None else extract(pdf_path, start, end)
+    questions = data["questions"]
+    issues = question_issues(inventory, questions)
+    repair_pages = set(issues)
+    repair_pages.update(
+        q["source_page"] for q in questions
+        if q.get("source_page") in inventory
+        and any("placement" not in v for v in q.get("visuals", []))
+    )
+    if repair_pages:
+        questions = [q for q in questions if q.get("source_page") in inventory and q["source_page"] not in repair_pages]
+        for page in sorted(repair_pages):
+            replacement = extract(pdf_path, page - 1, page)
+            questions.extend(replacement["questions"])
+        data["questions"] = questions
+        issues = question_issues(inventory, questions)
+    if not issues:
+        data["questions"] = assign_source_ids(inventory, questions)
+        issues = redraw_visuals(pdf_path, data)
+    data["verification_version"] = 1
+    data["review_issues"] = issues
+    return data
 
 
 def dispatch_next_batch(file_id: str, chat_id: str, source_url: str, job_id: str, start_page: int, retry_attempt: int = 0):
@@ -603,52 +635,80 @@ def main():
     job_id = os.environ.get("JOB_ID", "").strip() or os.environ.get("GITHUB_RUN_ID", "").strip()
     start_page = max(0, int(os.environ.get("START_PAGE", "0") or 0))
     pages_per_run = max(1, int(os.environ.get("PAGES_PER_RUN", "25")))
-    if not job_id:
-        raise RuntimeError("Missing job ID for resumable processing.")
+    if not re.fullmatch(r"\d{1,30}", job_id):
+        raise RuntimeError("Invalid job ID for resumable processing.")
+    manifest = load_checkpoint(job_id, "manifest.json") or {}
+    if os.getenv("RECOVERY_JOB_ID") or (manifest and not (source_url or file_id)):
+        if not manifest:
+            raise RuntimeError("The recovery job has no saved manifest.")
+        source_url, file_id = manifest.get("source_url", ""), manifest.get("file_id", "")
+        chat_id = str(manifest.get("chat_id") or chat_id)
+        if not (source_url or file_id) or not chat_id:
+            raise RuntimeError("Recovery requires the original PDF reference and Telegram chat ID.")
+    if manifest:
+        pages_per_run = manifest["pages_per_run"]
     work = Path("work"); work.mkdir(exist_ok=True)
     pdf_path = work / "input.pdf"
     download_source(file_id, source_url, pdf_path, token)
-    total_pages = len(fitz.open(pdf_path))
+    with pdf_path.open("rb") as stream:
+        document_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    with fitz.open(pdf_path) as document:
+        total_pages = len(document)
+    if manifest and (manifest["total_pages"] != total_pages or manifest.get("source_sha256", document_hash) != document_hash):
+        raise RuntimeError("The PDF differs from the one associated with these checkpoints.")
+    if start_page >= total_pages or start_page % pages_per_run:
+        raise RuntimeError("Invalid batch start for this source PDF.")
     end_page = min(total_pages, start_page + pages_per_run)
     batch_number = start_page // pages_per_run + 1
     total_batches = ceil(total_pages / pages_per_run)
     existing_batch = load_checkpoint(job_id, f"batch-{batch_number:04d}.json")
-    if existing_batch is None:
-        data = extract(pdf_path, start_page, end_page)
-        redraw_visuals(pdf_path, data, work / "assets")
-        checkpoint_visuals(data)
+    if existing_batch is None or existing_batch.get("verification_version") != 1 or existing_batch.get("review_issues"):
+        data = audit_batch(pdf_path, start_page, end_page, existing_batch)
         save_checkpoint(job_id, f"batch-{batch_number:04d}.json", data)
     else:
         data = existing_batch
-    manifest = load_checkpoint(job_id, "manifest.json") or {}
-    if not manifest:
+    if "source_sha256" not in manifest:
         manifest = {
             "total_pages": total_pages, "pages_per_run": pages_per_run,
-            "total_batches": total_batches, "source_url": source_url,
+            "total_batches": total_batches, "source_url": source_url, "file_id": file_id,
+            "chat_id": chat_id, "source_sha256": document_hash,
         }
         save_checkpoint(job_id, "manifest.json", manifest)
-    send_message(token, chat_id, f"SelectionBook progress: batch {batch_number}/{total_batches} completed ({end_page}/{total_pages} pages).")
+    state = "checked; review needed" if data["review_issues"] else "verified"
+    send_message(token, chat_id, f"SelectionBook progress: batch {batch_number}/{total_batches} {state} ({end_page}/{total_pages} pages checked).")
 
     if end_page < total_pages:
         dispatch_next_batch(file_id, chat_id, source_url, job_id, end_page)
         return
 
     # This is the final batch: assemble only completed checkpoint data, in source order.
-    send_message(token, chat_id, "All extraction batches are complete. Building your final SelectionBook files now.")
     all_questions, book_data = [], None
+    review = {}
     for index in range(1, total_batches + 1):
         checkpoint = load_checkpoint(job_id, f"batch-{index:04d}.json")
         if checkpoint is None:
             raise RuntimeError(f"Checkpoint batch {index}/{total_batches} is missing; the job can be retried safely.")
+        if checkpoint.get("verification_version") != 1:
+            raise ReviewRequired({(index - 1) * pages_per_run + 1: ["checkpoint batch requires source verification"]})
+        review.update({int(page): reasons for page, reasons in checkpoint["review_issues"].items()})
         if book_data is None:
             book_data = checkpoint
         all_questions.extend(checkpoint["questions"])
+    if review:
+        raise ReviewRequired(review)
     data = book_data or data
-    data["questions"] = sorted(all_questions, key=lambda question: (question.get("source_page", 0), question.get("number", 0)))
+    data["questions"] = sorted(all_questions, key=lambda q: (q["source_page"], q["source_position"]))
+    identifiers = [q["source_id"] for q in data["questions"]]
+    if not identifiers or len(identifiers) != len(set(identifiers)):
+        raise RuntimeError("Verified question IDs are empty or duplicated")
+    send_message(token, chat_id, f"Verified {len(identifiers)} questions. Building the final Hindi and English files.")
     restore_visuals(data, work / "assembled-assets")
     (work / "questions.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    from app.render import render_all
-    render_all(data, Path("output"))
+    from app.render import EquationReview, render_all
+    try:
+        render_all(data, Path("output"))
+    except EquationReview as error:
+        raise ReviewRequired(error.issues) from error
     release = None
     for item in Path("output").glob("*"):
         if item.stat().st_size > 50 * 1024 * 1024:
@@ -668,6 +728,16 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except ReviewRequired as error:
+        print(json.dumps(error.issues, ensure_ascii=False), flush=True)
+        pages = ", ".join(map(str, sorted(error.issues)[:40]))
+        tail = " See the private GitHub Action log for the complete list." if len(error.issues) > 40 else ""
+        chat_id = sys.argv[2]
+        if not chat_id and os.getenv("RECOVERY_JOB_ID"):
+            chat_id = (load_checkpoint(os.environ["RECOVERY_JOB_ID"], "manifest.json") or {}).get("chat_id", "")
+        send_message(os.environ["TELEGRAM_BOT_TOKEN"], chat_id,
+                     f"SelectionBook needs review on source page(s) {pages}.{tail}")
+        raise SystemExit(1)
     except Exception as error:
         # Preserve the already-saved batches and retry only the current page range.  A bounded
         # retry prevents a deterministic bad input from creating an endless Action loop.
@@ -688,4 +758,3 @@ if __name__ == "__main__":
                 except Exception:
                     pass
         raise
-

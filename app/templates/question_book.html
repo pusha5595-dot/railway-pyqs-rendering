@@ -6,7 +6,7 @@
   @page { size: A4; margin: 13mm 12mm 16mm; @bottom-center { content: "© AR Publication  ·  " counter(page); color: #777; font-size: 8pt; } }
   @page cover { size: A4; margin: 0; @bottom-center { content: ""; } }
   * { box-sizing: border-box; }
-  body { font-family: {% if language == 'hindi' %}"Noto Sans Devanagari", sans-serif{% else %}"Noto Sans", sans-serif{% endif %}; color: #151515; font-size: 10.5pt; line-height: 1.55; }
+  body { font-family: {% if language == 'hindi' %}"Noto Sans Devanagari",{% endif %}"Noto Sans", "DejaVu Sans", sans-serif; color: #151515; font-size: 10.5pt; line-height: 1.55; }
   .watermark { position: fixed; z-index: -1; top: 42%; left: 5%; color: #df1f26; opacity: .055; font-family: Arial, sans-serif; font-size: 54pt; font-weight: 900; transform: rotate(-28deg); letter-spacing: 4pt; }
   .cover { page: cover; height: 297mm; overflow: hidden; background: #07080b; color: #fff; padding: 16mm 13mm; position: relative; page-break-after: always; font-family: Arial, sans-serif; }
   .cover.raster { padding: 0; background: #050505; }
@@ -39,7 +39,8 @@
   .toc-row a { color: #151515; text-decoration: none; font-weight: 700; }
   .toc-page:after { content: target-counter(attr(href), page); color: #d71920; font-weight: 800; }
   .masthead { color: #d71920; font-size: 8pt; font-weight: 800; letter-spacing: .5pt; margin-bottom: 7mm; }
-  /* Allow detailed solutions to continue onto the next page. This prevents wasted blank space. */
+  /* A question may continue on the following page.  Keeping every card intact
+     wastes most of a page whenever the next detailed solution does not fit. */
   .card { border: 1.2px solid #d5d5d5; border-radius: 3mm; padding: 5mm; margin: 0 0 5mm; break-inside: auto; page-break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; background: #fff; }
   .question-core { break-inside: avoid; page-break-inside: avoid; }
   .question { display: flex; gap: 4mm; color: #121a2b; font-weight: 700; font-size: 12pt; line-height: 1.52; }
@@ -48,6 +49,7 @@
   .chapter { background: #0b0c10; color: #fff; font-size: 12pt; font-weight: 800; padding: 4mm 5mm; margin: 0 0 5mm; border-left: 6px solid #d71920; break-after: avoid; }
   .number { background: #d71920; color: white; min-width: 11mm; height: 11mm; padding-top: 1.5mm; border-radius: 1.5mm; text-align: center; line-height: 1.2; }
   .visual { display: block; width: auto; height: auto; max-width: 95%; max-height: 80mm; object-fit: contain; margin: 4mm auto; }
+  .equation { vertical-align: middle; max-width: 100%; }
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin: 5mm 0; }
   .option { border: 1px solid #dedede; border-left: 3px solid #aaa; border-radius: 2mm; padding: 2.5mm 3mm; line-height: 1.5; }
   .option-a { border-color: #f4c8d4; border-left-color: #d83b66; background: #fff7f9; }
@@ -72,7 +74,7 @@
     {% else %}
     <svg class="cover-texture" viewBox="0 0 210 297" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="cover-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".34" fill="#ef3a42"/></pattern></defs><path d="M0 12H210M0 278H210" stroke="#e4202a" stroke-width=".3" opacity=".45"/><rect x="0" y="0" width="210" height="297" fill="url(#cover-dots)" opacity=".18"/><path d="M-20 236L225 46M-20 249L225 59M-20 262L225 72" stroke="#e4202a" stroke-width=".25" opacity=".3"/></svg>
     {% if cover_theme == 'biology' %}
-    <svg class="cover-art top" viewBox="0 0 520 260" aria-hidden="true"><g fill="none" stroke="#f12632" stroke-width="3"><path d="M-20 34 C80 196 181 -80 290 98 S472 274 548 76"/><path d="M-20 73 C86 235 181 -40 290 137 S472 313 548 115"/>{% for x in range(10, 520, 28) %}<path d="M{{ x }} 45 l18 33" opacity=".65"/>{% endfor %}</g></svg>
+    <svg class="cover-art top" viewBox="0 0 520 260" aria-hidden="true"><g fill="none" stroke="#f12632" stroke-width="3"><path d="M-20 34 C80 196 181 -80 290 98 S472 274 548 76"/><path d="M-20 73 C86 235 181 -40 290 137 S472 313 548 115"/>{% for x in range(10, 520, 28) %}<path d="M{{ x }} 45 l18 33" opacity=".75"/>{% endfor %}</g></svg>
     <svg class="cover-art bottom" viewBox="0 0 500 500" aria-hidden="true"><g fill="none" stroke="#f12632"><circle cx="310" cy="252" r="175" stroke-width="4"/><circle cx="310" cy="252" r="95" stroke-width="3"/><ellipse cx="310" cy="252" rx="45" ry="30" stroke-width="3"/>{% for x, y, r in [(172,168,18),(412,156,13),(440,265,20),(173,339,12),(266,413,17),(93,272,15)] %}<circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}" stroke-width="3"/>{% endfor %}<path d="M82 222c80-72 135 20 211-29s106-104 171-57M95 310c82 41 132-37 201-4s107 97 174 40" stroke-width="3" opacity=".8"/></g></svg>
     {% else %}
     <svg class="cover-art general" viewBox="0 0 500 700" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="355" cy="190" r="150"/><circle cx="355" cy="190" r="108"/><path d="M25 560L480 105M-30 460L425 5M95 700L550 245M110 80h320M70 380h385"/>{% for n in range(7) %}<circle cx="{{ 100 + n * 55 }}" cy="{{ 540 - n * 41 }}" r="12"/>{% endfor %}</g></svg>
@@ -100,21 +102,26 @@
   {% if q.chapter and (loop.first or q.chapter != loop.previtem.chapter) %}
   <div class="chapter" id="{{ q.chapter_anchor }}">{% if language == 'hindi' %}अध्याय:{% else %}Chapter:{% endif %} {{ q.chapter }}</div>
   {% endif %}
+  {% macro maths(parts) -%}
+    {%- for part in parts -%}
+      {%- if part.text is defined -%}{{ part.text }}{%- else -%}<img class="equation" src="{{ part.uri }}" alt="{{ part.latex }}">{%- endif -%}
+    {%- endfor -%}
+  {%- endmacro %}
   <article class="card">
     <div class="question-core">
-      <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ q.question }}</span></div>
+      <div class="question"><span class="number">{{ q.number }}</span><span class="question-text">{{ maths(q.parts) }}</span></div>
       {% if q.exam_line %}<div class="exam">{{ q.exam_line }}</div>{% endif %}
-      {% for asset in q.visual_assets %}<img class="visual" src="{{ asset }}" alt="Question diagram">{% endfor %}
+      {% for asset in q.visual_assets %}<img class="visual" src="{{ asset|file_uri }}" alt="Question diagram">{% endfor %}
       <div class="options">
-        {% for option in q.options %}<div class="option option-{{ option.label|lower }}"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ option.text }}</div>{% endfor %}
+        {% for option in q.options %}<div class="option option-{{ option.label|lower }}"><span class="badge {{ option.label|lower }}">{{ option.label }}</span>{{ maths(option.parts) }}{% for asset in option.figures %}<img class="visual" src="{{ asset|file_uri }}" alt="Option diagram">{% endfor %}</div>{% endfor %}
       </div>
     </div>
     <div class="answer">{% if language == 'hindi' %}उत्तर: विकल्प{% else %}Answer: Option{% endif %} ({{ q.answer_label }})</div>
-    {% if q.solution_sections %}<div class="solution"><strong>{% if language == 'hindi' %}💡 समाधान{% else %}💡 Solution{% endif %}</strong>
-      {% for section in q.solution_sections %}<div class="solution-section"><strong>{{ section.label }}:</strong><p>{{ section.text }}</p></div>{% endfor %}
+    {% if q.solution_sections or q.solution_figures %}<div class="solution"><strong>{% if language == 'hindi' %}💡 समाधान{% else %}💡 Solution{% endif %}</strong>
+      {% for section in q.solution_sections %}<div class="solution-section"><strong>{{ section.label }}:</strong><p>{{ maths(section.parts) }}</p></div>{% endfor %}
+      {% for asset in q.solution_figures %}<img class="visual" src="{{ asset|file_uri }}" alt="Solution diagram">{% endfor %}
     </div>{% endif %}
   </article>
   {% endfor %}
 </body>
 </html>
-

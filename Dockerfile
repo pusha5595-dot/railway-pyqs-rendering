@@ -9,10 +9,16 @@ RUN apt-get update \
        libpango-1.0-0 \
        libpangocairo-1.0-0 \
        libcairo2 \
+       nodejs \
+       npm \
+       tesseract-ocr \
+       tesseract-ocr-eng \
+       tesseract-ocr-hin \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
+ENV NODE_PATH=/usr/local/lib/node_modules
+RUN npm install --global --prefix /usr/local --no-audit --no-fund mathjax-full@3.2.2
 
 WORKDIR /github/workspace
-
