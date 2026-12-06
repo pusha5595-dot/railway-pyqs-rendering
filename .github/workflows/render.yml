@@ -1,0 +1,52 @@
+name: Render Telegram PYQs
+
+"on":
+  push:
+  repository_dispatch:
+    types:
+      - telegram-pdf
+
+permissions:
+  contents: write
+  actions: write
+  packages: read
+
+jobs:
+  render:
+    if: ${{ github.event_name == 'repository_dispatch' || github.event.head_commit.message == 'Retry corrected final SelectionBook batch 356184765' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/pusha5595-dot/railway-pyqs-rendering-renderer:latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and render
+        env:
+          TELEGRAM_BOT_TOKEN: "${{ secrets.TELEGRAM_BOT_TOKEN }}"
+          GEMINI_API_KEY_1: "${{ secrets.GEMINI_API_KEY_1 }}"
+          GEMINI_API_KEY_2: "${{ secrets.GEMINI_API_KEY_2 }}"
+          GEMINI_API_KEY_3: "${{ secrets.GEMINI_API_KEY_3 }}"
+          GEMINI_API_KEY_4: "${{ secrets.GEMINI_API_KEY_4 }}"
+          GEMINI_API_KEY_5: "${{ secrets.GEMINI_API_KEY_5 }}"
+          GEMINI_API_KEY_6: "${{ secrets.GEMINI_API_KEY_6 }}"
+          GEMINI_API_KEY_7: "${{ secrets.GEMINI_API_KEY_7 }}"
+          GEMINI_API_KEY_8: "${{ secrets.GEMINI_API_KEY_8 }}"
+          GEMINI_API_KEY_9: "${{ secrets.GEMINI_API_KEY_9 }}"
+          GEMINI_API_KEY_10: "${{ secrets.GEMINI_API_KEY_10 }}"
+          GITHUB_TOKEN: "${{ github.token }}"
+          PAGES_PER_BATCH: "${{ github.event_name == 'push' && '2' || '5' }}"
+          PAGES_PER_RUN: "25"
+          MAX_PARALLEL_CHUNKS: "2"
+          JOB_ID: "${{ github.event_name == 'push' && '356184765' || github.event.client_payload.job_id || github.event.client_payload.update_id }}"
+          START_PAGE: "${{ github.event_name == 'push' && '3200' || github.event.client_payload.start_page }}"
+          RETRY_ATTEMPT: "${{ github.event.client_payload.retry_attempt }}"
+          INPUT_FILE_ID: "${{ github.event.client_payload.file_id }}"
+          INPUT_CHAT_ID: "${{ github.event_name == 'push' && '6123712007' || github.event.client_payload.chat_id }}"
+          INPUT_SOURCE_URL: "${{ github.event_name == 'push' && 'https://drive.google.com/file/d/1Fw656hqUBTZxbo3fXiQoI4f7qTwwgbx4/view?usp=drivesdk' || github.event.client_payload.source_url }}"
+        run: python -m app.worker "$INPUT_FILE_ID" "$INPUT_CHAT_ID" "$INPUT_SOURCE_URL"
+      - name: Upload rendered documents
+        uses: actions/upload-artifact@v4
+        with:
+          name: "rendered-${{ github.event.client_payload.update_id }}"
+          path: output/
+
