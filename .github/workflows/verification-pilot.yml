@@ -18,11 +18,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin
-          python -m pip install PyMuPDF gdown
+          python -m pip install PyMuPDF gdown Pillow httpx google-genai
       - name: Compare a 25-page sample with saved checkpoints
         env:
           GITHUB_TOKEN: "${{ github.token }}"
           PILOT_JOB_ID: "356184765"
+          GEMINI_API_KEY_1: "${{ secrets.GEMINI_API_KEY_1 }}"
         run: |
           python - <<'PY'
           import gzip
@@ -32,6 +33,8 @@ jobs:
           import tempfile
           from pathlib import Path
           from urllib.request import Request, urlopen
+          from contextlib import redirect_stdout
+          from io import StringIO
 
           import fitz
           import gdown
@@ -76,5 +79,22 @@ jobs:
                             f"{len(saved)} saved questions, {len(issues)} pages require review", flush=True)
                       print(json.dumps(issues, ensure_ascii=False), flush=True)
                   print(f"Source comparison completed for {page_count} pages.")
+              from app.worker import extract
+              with fitz.open(pdf) as document:
+                  expected = source_inventory(document, 601, 602)
+              try:
+                  with redirect_stdout(StringIO()):
+                      replacement = extract(pdf, 601, 602)
+              except Exception as error:
+                  print(f"Targeted re-extraction failed: {type(error).__name__}.", flush=True)
+                  raise SystemExit(1) from None
+              repaired = replacement["questions"]
+              remaining = question_issues(expected, repaired)
+              print(f"Source page 602 targeted re-extraction returned {len(repaired)} questions.", flush=True)
+              print(f"Recovered question numbers: {sorted(q['number'] for q in repaired)}.", flush=True)
+              if remaining:
+                  print(json.dumps(remaining, ensure_ascii=False), flush=True)
+                  raise SystemExit("Targeted repair did not clear the source-page audit.")
+              print("Source page 602 passed the coverage check after targeted re-extraction.", flush=True)
           PY
 
