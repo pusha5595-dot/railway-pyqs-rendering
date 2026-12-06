@@ -19,7 +19,9 @@ import httpx
 from google import genai
 from google.genai import types
 
-MODEL_TIMEOUT = types.HttpOptions(timeout=180)
+# The SDK forwards this value as milliseconds.  Passing `180` created a one-second deadline,
+# which Gemini rejects (its minimum is ten seconds). Three minutes is 180,000 milliseconds.
+MODEL_TIMEOUT = types.HttpOptions(timeout=180_000)
 
 SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
 Return JSON only, matching the schema. Identify subject_english and subject_hindi from the visible
@@ -114,9 +116,12 @@ def available_models(client) -> list[str]:
         actions = getattr(model, "supported_actions", []) or getattr(model, "supported_generation_methods", []) or []
         if "generateContent" in actions:
             models.append(model.name.removeprefix("models/"))
-    # Prefer lower-rate-limit-pressure Flash Lite models; every account-visible model remains a
-    # fallback. This matters on the free tier where the higher Flash models may have low RPM.
-    return sorted(set(models), key=lambda name: ("flash-lite" not in name.lower(), "flash" not in name.lower(), name))
+    # `models.list()` also exposes image generators, research agents and Gemma models. They are
+    # not interchangeable with a structured PDF extraction endpoint; trying them wastes quota.
+    excluded = ("image", "nano", "banana", "gemma", "research", "antigravity", "omni", "tts", "live")
+    extraction_models = [name for name in models if "gemini" in name.lower() and "flash" in name.lower() and not any(term in name.lower() for term in excluded)]
+    # Prefer the high-RPM Flash Lite text models. Other compatible Flash models remain fallbacks.
+    return sorted(set(extraction_models), key=lambda name: ("flash-lite" not in name.lower(), name))
 
 
 def model_attempts():
