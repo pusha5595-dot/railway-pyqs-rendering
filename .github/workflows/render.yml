@@ -1,5 +1,5 @@
 name: Render Telegram PYQs
-# Final recovery runs reuse saved checkpoints and render only.
+# Final recovery runs reuse saved checkpoints and render only; malformed SVGs are isolated.
 
 "on":
   push:
