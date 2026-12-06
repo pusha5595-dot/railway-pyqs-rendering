@@ -478,9 +478,24 @@ def restore_visuals(data: dict, asset_dir: Path):
     for question in data["questions"]:
         question["visual_assets"] = []
         for index, markup in enumerate(question.pop("visual_svgs", [])):
+            try:
+                # Old checkpoints were produced before strict SVG validation. Repair their size
+                # without treating one malformed visual as a reason to lose a full book render.
+                root = ElementTree.fromstring(markup)
+                if not root.tag.lower().endswith("svg") or any(node.tag.lower().endswith("script") for node in root.iter()):
+                    continue
+                root.set("preserveAspectRatio", "xMidYMid meet")
+                if not root.get("viewBox"):
+                    root.set("viewBox", "0 0 1000 600")
+                if not root.get("width"):
+                    root.set("width", "1000")
+                if not root.get("height"):
+                    root.set("height", "600")
+                normalized = ElementTree.tostring(root, encoding="unicode")
+            except (ElementTree.ParseError, TypeError, ValueError):
+                continue
             path = asset_dir / f"q{question['number']}-{index}.svg"
-            # Normalize old checkpoints too; they may have been saved before the SVG-size guard.
-            path.write_text(clean_svg(markup), encoding="utf-8")
+            path.write_text(normalized, encoding="utf-8")
             question["visual_assets"].append(str(path))
 
 
