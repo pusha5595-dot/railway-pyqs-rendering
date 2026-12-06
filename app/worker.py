@@ -287,6 +287,15 @@ def clean_svg(raw: str) -> str:
         raise ValueError("Model did not return a safe standalone SVG")
     root = ElementTree.fromstring(svg)  # Reject malformed XML before embedding it into the output.
     root.set("preserveAspectRatio", "xMidYMid meet")
+    # CairoSVG needs a concrete intrinsic size. Models occasionally omit all sizing attributes;
+    # preserve a supplied viewBox, otherwise use a neutral drawing canvas instead of failing a
+    # whole book render.
+    if not root.get("viewBox"):
+        root.set("viewBox", "0 0 1000 600")
+    if not root.get("width"):
+        root.set("width", "1000")
+    if not root.get("height"):
+        root.set("height", "600")
     for element in root.iter():
         transform = element.attrib.get("transform", "")
         for x_scale, y_scale in re.findall(r"scale\(\s*([-+]?\d*\.?\d+)\s*[, ]\s*([-+]?\d*\.?\d+)", transform):
@@ -470,7 +479,8 @@ def restore_visuals(data: dict, asset_dir: Path):
         question["visual_assets"] = []
         for index, markup in enumerate(question.pop("visual_svgs", [])):
             path = asset_dir / f"q{question['number']}-{index}.svg"
-            path.write_text(markup, encoding="utf-8")
+            # Normalize old checkpoints too; they may have been saved before the SVG-size guard.
+            path.write_text(clean_svg(markup), encoding="utf-8")
             question["visual_assets"].append(str(path))
 
 
@@ -587,10 +597,14 @@ def main():
     end_page = min(total_pages, start_page + pages_per_run)
     batch_number = start_page // pages_per_run + 1
     total_batches = ceil(total_pages / pages_per_run)
-    data = extract(pdf_path, start_page, end_page)
-    redraw_visuals(pdf_path, data, work / "assets")
-    checkpoint_visuals(data)
-    save_checkpoint(job_id, f"batch-{batch_number:04d}.json", data)
+    existing_batch = load_checkpoint(job_id, f"batch-{batch_number:04d}.json")
+    if existing_batch is None:
+        data = extract(pdf_path, start_page, end_page)
+        redraw_visuals(pdf_path, data, work / "assets")
+        checkpoint_visuals(data)
+        save_checkpoint(job_id, f"batch-{batch_number:04d}.json", data)
+    else:
+        data = existing_batch
     manifest = load_checkpoint(job_id, "manifest.json") or {}
     if not manifest:
         manifest = {
