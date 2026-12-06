@@ -36,6 +36,7 @@ jobs:
           GITHUB_TOKEN: "${{ github.token }}"
           PAGES_PER_BATCH: "${{ github.event_name == 'push' && '2' || '5' }}"
           PAGES_PER_RUN: "25"
+          MAX_PARALLEL_CHUNKS: "2"
           JOB_ID: "${{ github.event_name == 'push' && '356184765' || github.event.client_payload.job_id || github.event.client_payload.update_id }}"
           START_PAGE: "${{ github.event_name == 'push' && '3200' || github.event.client_payload.start_page }}"
           RETRY_ATTEMPT: "${{ github.event.client_payload.retry_attempt }}"
