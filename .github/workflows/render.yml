@@ -1,11 +1,18 @@
 name: Render Telegram PYQs
-# Final recovery runs reuse saved checkpoints and render only; malformed SVGs are isolated.
-
 "on":
-  push:
   repository_dispatch:
     types:
       - telegram-pdf
+  workflow_dispatch:
+    inputs:
+      recovery_job_id:
+        description: "Existing SelectionBook job ID to audit from the first batch"
+        required: true
+        type: string
+      chat_id:
+        description: "Original Telegram chat ID (for legacy checkpoints)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -14,10 +21,9 @@ permissions:
 
 jobs:
   render:
-    if: ${{ github.event_name == 'repository_dispatch' || github.event.head_commit.message == 'Retry corrected final SelectionBook batch 356184765' || github.event.head_commit.message == 'Render saved final SelectionBook batch 356184765' }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/pusha5595-dot/railway-pyqs-rendering-renderer:latest
+      image: ghcr.io/pusha5595-dot/railway-pyqs-rendering-renderer:verified-v1
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -35,19 +41,20 @@ jobs:
           GEMINI_API_KEY_9: "${{ secrets.GEMINI_API_KEY_9 }}"
           GEMINI_API_KEY_10: "${{ secrets.GEMINI_API_KEY_10 }}"
           GITHUB_TOKEN: "${{ github.token }}"
-          PAGES_PER_BATCH: "${{ github.event_name == 'push' && '2' || '5' }}"
+          PAGES_PER_BATCH: "5"
           PAGES_PER_RUN: "25"
           MAX_PARALLEL_CHUNKS: "2"
-          JOB_ID: "${{ github.event_name == 'push' && '356184765' || github.event.client_payload.job_id || github.event.client_payload.update_id }}"
-          START_PAGE: "${{ github.event_name == 'push' && '3200' || github.event.client_payload.start_page }}"
+          JOB_ID: "${{ inputs.recovery_job_id || github.event.client_payload.job_id || github.event.client_payload.update_id }}"
+          RECOVERY_JOB_ID: "${{ inputs.recovery_job_id }}"
+          START_PAGE: "${{ github.event.client_payload.start_page }}"
           RETRY_ATTEMPT: "${{ github.event.client_payload.retry_attempt }}"
           INPUT_FILE_ID: "${{ github.event.client_payload.file_id }}"
-          INPUT_CHAT_ID: "${{ github.event_name == 'push' && '6123712007' || github.event.client_payload.chat_id }}"
-          INPUT_SOURCE_URL: "${{ github.event_name == 'push' && 'https://drive.google.com/file/d/1Fw656hqUBTZxbo3fXiQoI4f7qTwwgbx4/view?usp=drivesdk' || github.event.client_payload.source_url }}"
+          INPUT_CHAT_ID: "${{ inputs.chat_id || github.event.client_payload.chat_id }}"
+          INPUT_SOURCE_URL: "${{ github.event.client_payload.source_url }}"
         run: python -m app.worker "$INPUT_FILE_ID" "$INPUT_CHAT_ID" "$INPUT_SOURCE_URL"
       - name: Upload rendered documents
+        if: hashFiles('output/*.pdf') != '' && hashFiles('output/*.docx') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: "rendered-${{ github.event.client_payload.update_id }}"
+          name: "rendered-${{ inputs.recovery_job_id || github.event.client_payload.job_id || github.event.client_payload.update_id }}"
           path: output/
-

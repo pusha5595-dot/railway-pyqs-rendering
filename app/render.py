@@ -1,27 +1,22 @@
 """Branded bilingual HTML/PDF and DOCX renderer."""
 import base64
-import re
+from io import BytesIO
 from pathlib import Path
 
 from docx import Document
 from docx.shared import Inches, Pt
-import cairosvg
+import fitz
 from jinja2 import Environment, FileSystemLoader
 from jinja2 import select_autoescape
-from weasyprint import HTML
+from app.math_render import add_word_math, math_parts, prepare_math
 
 ROOT = Path(__file__).parent
-SUPERSCRIPTS = str.maketrans("0123456789+-=()", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾")
 
 
-def normalize_math_notation(value: str) -> str:
-    """Render common plain-text maths as readable Unicode in both PDF and DOCX."""
-    if not isinstance(value, str):
-        return value
-    value = re.sub(r"(?:\\)?sqrt\s*\{([^{}]+)\}", r"√(\1)", value, flags=re.I)
-    value = re.sub(r"(?:\\)?sqrt\s*\(", "√(", value, flags=re.I)
-    value = re.sub(r"\^\{([0-9+\-=()]+)\}", lambda match: match.group(1).translate(SUPERSCRIPTS), value)
-    return re.sub(r"\^([0-9+\-=()]+)", lambda match: match.group(1).translate(SUPERSCRIPTS), value)
+class EquationReview(ValueError):
+    def __init__(self, issues):
+        self.issues = {page: [message] for page, message in issues.items()}
+        super().__init__("One or more equations require review")
 
 
 def cover_theme(subject: str) -> str:
@@ -64,7 +59,7 @@ def solution_sections(raw: dict, language: str, subject: str) -> list[dict]:
     """Keep the source solution's useful structure instead of flattening it into one paragraph."""
     explanation = raw.get(f"{language}_explanation", {})
     if isinstance(explanation, str):
-        return [{"label": "Solution" if language == "english" else "समाधान", "text": explanation}] if explanation else []
+        return [{"label": "Solution" if language == "english" else "समाधान", "parts": math_parts(explanation)}] if explanation else []
     labels = (
         {
             "correct_option_reason": "Correct option",
@@ -94,15 +89,21 @@ def solution_sections(raw: dict, language: str, subject: str) -> list[dict]:
                 "conclusion": "अंतिम उत्तर",
             }
         )
-    return [{"label": label, "text": normalize_math_notation(explanation.get(key, "").strip())} for key, label in labels.items() if explanation.get(key, "").strip()]
+    return [{"label": label, "parts": math_parts(explanation.get(key, "").strip())} for key, label in labels.items() if explanation.get(key, "").strip()]
 
 
 def localized_questions(data: dict, language: str):
     for raw in data["questions"]:
+        figures = raw.get("located_visuals", [])
         yield {
             "number": raw["number"],
-            "question": normalize_math_notation(raw[f"{language}_question"]),
-            "options": [{"label": option["label"], "text": normalize_math_notation(option[language])} for option in raw["options"]],
+            "source_page": raw.get("source_page", 0),
+            "parts": math_parts(raw[f"{language}_question"]),
+            "options": [{
+                "label": option["label"], "parts": math_parts(option[language]),
+                "figures": [v["path"] for v in figures if v["role"] == "option"
+                            and v["option"] == option["label"].strip(" .()").casefold()],
+            } for option in raw["options"]],
             "answer_label": raw["answer_label"],
             "solution_sections": solution_sections(raw, language, data.get("subject_english", "")),
             # The exam name is deliberately English in both editions, as requested.
@@ -113,7 +114,8 @@ def localized_questions(data: dict, language: str):
             "exam_date": raw.get("exam_date_english", ""),
             "exam_shift": raw.get("exam_shift_english", ""),
             "chapter": raw.get(f"chapter_{language}", ""),
-            "visual_assets": raw.get("visual_assets", []),
+            "visual_assets": [v["path"] for v in figures if v["role"] == "question"],
+            "solution_figures": [v["path"] for v in figures if v["role"] == "solution"],
         }
 
 
@@ -130,7 +132,9 @@ def build_chapters(questions: list[dict]) -> list[dict]:
 
 
 def render_pdf(questions: list[dict], language: str, destination: Path, subject: str, chapters: list[dict], cover_subject: str):
+    from weasyprint import HTML
     env = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape(["html", "xml"]))
+    env.filters["file_uri"] = lambda asset: Path(asset).resolve().as_uri()
     theme = cover_theme(cover_subject)
     html = env.get_template("question_book.html").render(
         questions=questions, language=language, subject=subject, cover_subject=cover_subject, chapters=chapters,
@@ -157,44 +161,59 @@ def render_docx(questions: list[dict], language: str, destination: Path, subject
         document.add_paragraph(f"{chapter['name']} ({chapter['count']} questions)")
     document.add_page_break()
     previous_chapter = None
+    equations = {}
+
+    def figure(paragraph, visual, width=5.8):
+        svg = Path(visual)
+        with fitz.open(stream=svg.read_bytes(), filetype="svg") as image:
+            page = image[0]
+            scale = min(4, 1400 / max(page.rect.width, page.rect.height))
+            png = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=True).tobytes("png")
+        paragraph.add_run().add_picture(BytesIO(png), width=Inches(width))
+
     for item in questions:
         if item["chapter"] and (not previous_chapter or item["chapter"] != previous_chapter):
             chapter_label = "अध्याय" if language == "hindi" else "Chapter"
             document.add_heading(f"{chapter_label}: {item['chapter']}", level=1)
-        document.add_heading(f"{item['number']}. {item['question']}", level=2)
+        heading = document.add_heading(f"{item['number']}. ", level=2)
+        add_word_math(heading, item["parts"], equations)
         if item["exam_line"]:
             document.add_paragraph(item["exam_line"])
         for visual in item["visual_assets"]:
-            # DOCX receives a rasterized rendition, but only from the newly created SVG—not the input PDF.
-            svg = Path(visual)
-            png = svg.with_suffix(".docx.png")
-            try:
-                cairosvg.svg2png(url=str(svg), write_to=str(png), output_width=1400)
-                document.add_picture(str(png), width=Inches(5.8))
-            except (ValueError, OSError):
-                # One malformed regenerated SVG must not prevent delivery of the complete book.
-                continue
+            figure(document.add_paragraph(), visual)
         table = document.add_table(rows=0, cols=2)
         table.style = "Light Shading Accent 1"
         for option in item["options"]:
             cells = table.add_row().cells
-            cells[0].text, cells[1].text = option["label"], option["text"]
+            cells[0].text = option["label"]
+            add_word_math(cells[1].paragraphs[0], option["parts"], equations)
+            for visual in option["figures"]:
+                figure(cells[1].add_paragraph(), visual, 2.5)
         answer_label = "उत्तर: विकल्प" if language == "hindi" else "Answer: Option"
         document.add_paragraph(f"{answer_label} ({item['answer_label']})", style="Heading 3")
         for section_data in item["solution_sections"]:
             document.add_paragraph(section_data["label"], style="Heading 3")
-            document.add_paragraph(section_data["text"])
+            add_word_math(document.add_paragraph(), section_data["parts"], equations)
+        for visual in item["solution_figures"]:
+            figure(document.add_paragraph(), visual)
         previous_chapter = item["chapter"]
     document.save(destination)
 
 
 def render_all(data: dict, output: Path):
     output.mkdir(parents=True, exist_ok=True)
-    for language in ("english", "hindi"):
-        questions = list(localized_questions(data, language))
+    editions = {language: list(localized_questions(data, language)) for language in ("english", "hindi")}
+    fields = (
+        (item["source_page"], field["parts"])
+        for questions in editions.values() for item in questions
+        for field in [item, *item["options"], *item["solution_sections"]]
+    )
+    issues = prepare_math(fields)
+    if issues:
+        raise EquationReview(issues)
+    for language, questions in editions.items():
         chapters = build_chapters(questions)
         subject = data.get(f"subject_{language}") or data.get("subject_english") or "RRB"
         cover_subject = data.get("subject_english") or subject
         render_pdf(questions, language, output / f"selectionbook-rrb-{language}.pdf", subject, chapters, cover_subject)
         render_docx(questions, language, output / f"selectionbook-rrb-{language}.docx", subject, chapters)
-
