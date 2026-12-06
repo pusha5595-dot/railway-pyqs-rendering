@@ -630,6 +630,7 @@ if __name__ == "__main__":
     except Exception as error:
         # Preserve the already-saved batches and retry only the current page range.  A bounded
         # retry prevents a deterministic bad input from creating an endless Action loop.
+        print(f"SelectionBook batch retry reason: {type(error).__name__}: {error}", flush=True)
         retry_attempt = int(os.environ.get("RETRY_ATTEMPT", "0") or 0)
         if retry_attempt < 3:
             file_id = sys.argv[1] if len(sys.argv) > 1 else ""
