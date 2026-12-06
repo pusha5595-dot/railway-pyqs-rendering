@@ -19,6 +19,8 @@ import httpx
 from google import genai
 from google.genai import types
 
+MODEL_TIMEOUT = types.HttpOptions(timeout=180)
+
 SYSTEM_PROMPT = """Extract every multiple-choice question from the supplied exam PDF.
 Return JSON only, matching the schema. Identify subject_english and subject_hindi from the visible
 book cover/chapter headers (for example, Biology/जीव विज्ञान). Return JSON only, matching the schema. Identify the exam name exactly from the visible document
@@ -148,7 +150,7 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
                             "The first PDF is book/chapter context only; do not extract questions from it. Extract questions only from the second PDF.",
                             context, uploaded, SYSTEM_PROMPT,
                         ],
-                        config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384),
+                        config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384, http_options=MODEL_TIMEOUT),
                     )
                     candidate = json.loads(response.text)
                     if isinstance(candidate.get("questions"), list):
@@ -292,6 +294,7 @@ def is_real_visual(image) -> bool:
                     response_mime_type="application/json",
                     response_json_schema=VISUAL_GATE_SCHEMA,
                     temperature=0,
+                    http_options=MODEL_TIMEOUT,
                 ),
             )
             return bool(json.loads(response.text).get("keep"))
@@ -332,7 +335,10 @@ def redraw_visuals(source: Path, data: dict, asset_dir: Path):
                 continue
             for client, model in model_attempts():
                 try:
-                    response = client.models.generate_content(model=model, contents=[SVG_PROMPT, image])
+                    response = client.models.generate_content(
+                        model=model, contents=[SVG_PROMPT, image],
+                        config=types.GenerateContentConfig(http_options=MODEL_TIMEOUT),
+                    )
                     svg_file.write_text(clean_svg(response.text), encoding="utf-8")
                     question["visual_assets"].append(str(svg_file))
                     break
