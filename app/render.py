@@ -24,7 +24,6 @@ def normalize_math_notation(value: str) -> str:
     return re.sub(r"\^([0-9+\-=()]+)", lambda match: match.group(1).translate(SUPERSCRIPTS), value)
 
 
-
 def cover_theme(subject: str) -> str:
     """Choose artwork from the detected subject, never from the input filename."""
     subject = subject.casefold()
@@ -169,8 +168,12 @@ def render_docx(questions: list[dict], language: str, destination: Path, subject
             # DOCX receives a rasterized rendition, but only from the newly created SVG—not the input PDF.
             svg = Path(visual)
             png = svg.with_suffix(".docx.png")
-            cairosvg.svg2png(url=str(svg), write_to=str(png), output_width=1400)
-            document.add_picture(str(png), width=Inches(5.8))
+            try:
+                cairosvg.svg2png(url=str(svg), write_to=str(png), output_width=1400)
+                document.add_picture(str(png), width=Inches(5.8))
+            except (ValueError, OSError):
+                # One malformed regenerated SVG must not prevent delivery of the complete book.
+                continue
         table = document.add_table(rows=0, cols=2)
         table.style = "Light Shading Accent 1"
         for option in item["options"]:
