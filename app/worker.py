@@ -114,8 +114,9 @@ def available_models(client) -> list[str]:
         actions = getattr(model, "supported_actions", []) or getattr(model, "supported_generation_methods", []) or []
         if "generateContent" in actions:
             models.append(model.name.removeprefix("models/"))
-    # Prefer document-capable Gemini models first; others remain fallbacks and are attempted too.
-    return sorted(set(models), key=lambda name: ("gemini" not in name.lower(), "flash" not in name.lower(), name))
+    # Prefer lower-rate-limit-pressure Flash Lite models; every account-visible model remains a
+    # fallback. This matters on the free tier where the higher Flash models may have low RPM.
+    return sorted(set(models), key=lambda name: ("flash-lite" not in name.lower(), "flash" not in name.lower(), name))
 
 
 def model_attempts():
@@ -137,6 +138,7 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
     for round_number in range(4):
         for key in keys:
             client = genai.Client(api_key=key)
+            key_slot = keys.index(key) + 1
             try:
                 uploaded = client.files.upload(file=str(chunk_path))
                 context = client.files.upload(file=str(context_path))
@@ -145,6 +147,7 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
                 continue
             for model in available_models(client):
                 try:
+                    print(f"Gemini extract: chunk={chunk_path.name} round={round_number + 1} key_slot={key_slot} model={model}", flush=True)
                     response = client.models.generate_content(
                         model=model, contents=[
                             "The first PDF is book/chapter context only; do not extract questions from it. Extract questions only from the second PDF.",
@@ -170,6 +173,7 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
                                 visual["page"] += page_offset
                         return candidate
                 except Exception as error:
+                    print(f"Gemini extract failed: chunk={chunk_path.name} key_slot={key_slot} model={model} error={type(error).__name__}: {error}", flush=True)
                     last_error = error
         if round_number < 3:
             time.sleep(15 * (round_number + 1))
@@ -200,7 +204,10 @@ def extract(pdf_path: Path, first_page: int = 0, last_page: int | None = None) -
         chunks.append((chunk_path, start))
 
     candidates = []
-    with ThreadPoolExecutor(max_workers=min(len(keys), len(chunks))) as executor:
+    # Low-RPM free-tier models reject large bursts. Two concurrent chunks still use multiple
+    # accounts/models, while keeping request spikes below the 20-RPM limits seen in AI Studio.
+    max_parallel = max(1, int(os.getenv("MAX_PARALLEL_CHUNKS", "2")))
+    with ThreadPoolExecutor(max_workers=min(max_parallel, len(chunks))) as executor:
         futures = [
             executor.submit(extract_chunk, keys[index % len(keys):] + keys[:index % len(keys)], chunk_path, offset, context_path)
             for index, (chunk_path, offset) in enumerate(chunks)
