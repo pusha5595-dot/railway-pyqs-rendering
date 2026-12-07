@@ -113,11 +113,17 @@ def assign_source_ids(inventory: dict, questions: list[dict]) -> list[dict]:
         bucket = positions.get((page, q.get("number")), [])
         if bucket:
             position = bucket.pop(0)
+            # OCR can map a fallback question onto a position that a later
+            # numbered question also claims. Never reuse an occupied position.
+            if position in used.setdefault(page, set()):
+                position = max(next_position.get(page, 0), len(used[page])) + 1
+                while position in used[page]:
+                    position += 1
+            next_position[page] = max(next_position.get(page, 0), position)
         else:
             # Ambiguous OCR pages still need deterministic IDs; preserve extraction order.
-            next_position[page] = max(next_position.get(page, 0), len(used.get(page, set())))
-            position = next_position[page] + 1
-            while position in used.setdefault(page, set()):
+            position = max(next_position.get(page, 0), len(used.setdefault(page, set()))) + 1
+            while position in used[page]:
                 position += 1
             next_position[page] = position
         used.setdefault(page, set()).add(position)
