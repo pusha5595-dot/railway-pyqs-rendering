@@ -411,7 +411,9 @@ def redraw_scanned_figure(image, reference):
             svg = normalize_svg(response.text)
             verify_figure(reference, svg)
             return svg
-        except (ValueError, RuntimeError, ElementTree.ParseError):
+        except Exception:
+            # Quota/model failures and malformed SVGs must fall through to the next
+            # configured model instead of aborting the entire batch.
             continue
     raise ValueError("SVG redraw needs visual review against the source")
 
