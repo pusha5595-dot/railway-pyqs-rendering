@@ -43,6 +43,8 @@ def source_inventory(document: fitz.Document, start: int, end: int) -> dict:
         inventory[index + 1] = {
             "numbers": numbers,
             "labels": labels,
+            # Explicit Q./प्रश्न anchors are strict; plain OCR numeric anchors are soft evidence.
+            "strict_numbers": bool(explicit),
             "ambiguous": ocr_failed or (bool(markers) and not numbers) or (not numbers and not blank and not (
                 not has_options and FRONT_MATTER.search(content)
             )),
@@ -67,7 +69,7 @@ def question_issues(inventory: dict, questions: list[dict]) -> dict:
         if expected["ambiguous"]:
             problems.append("source question boundaries need review")
         valid_numbers = [q["number"] for q in found if type(q.get("number")) is int]
-        if Counter(expected["numbers"]) != Counter(valid_numbers):
+        if expected.get("strict_numbers") and Counter(expected["numbers"]) != Counter(valid_numbers):
             missing = Counter(expected["numbers"]) - Counter(valid_numbers)
             extra = Counter(valid_numbers) - Counter(expected["numbers"])
             problems.append(f"question numbers differ (missing {dict(missing)}, extra {dict(extra)})")
@@ -101,11 +103,24 @@ def question_issues(inventory: dict, questions: list[dict]) -> dict:
 
 def assign_source_ids(inventory: dict, questions: list[dict]) -> list[dict]:
     positions = {}
+    used = {page: set() for page in inventory}
+    next_position = {page: 0 for page in inventory}
     for page, expected in inventory.items():
         for position, number in enumerate(expected["numbers"], 1):
             positions.setdefault((page, number), []).append(position)
     for q in questions:
         page = q["source_page"]
-        q["source_position"] = positions[page, q["number"]].pop(0)
-        q["source_id"] = f"{page}:{q['source_position']}"
+        bucket = positions.get((page, q.get("number")), [])
+        if bucket:
+            position = bucket.pop(0)
+        else:
+            # Ambiguous OCR pages still need deterministic IDs; preserve extraction order.
+            next_position[page] = max(next_position.get(page, 0), len(used.get(page, set())))
+            position = next_position[page] + 1
+            while position in used.setdefault(page, set()):
+                position += 1
+            next_position[page] = position
+        used.setdefault(page, set()).add(position)
+        q["source_position"] = position
+        q["source_id"] = f"{page}:{position}"
     return sorted(questions, key=lambda q: (q["source_page"], q["source_position"]))
