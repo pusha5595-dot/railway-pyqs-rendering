@@ -734,12 +734,27 @@ if __name__ == "__main__":
         main()
     except ReviewRequired as error:
         print(json.dumps(error.issues, ensure_ascii=False), flush=True)
-        pages = ", ".join(map(str, sorted(error.issues)[:40]))
-        tail = " See the private GitHub Action log for the complete list." if len(error.issues) > 40 else ""
-        chat_id = sys.argv[2]
+        retry_attempt = int(os.environ.get("RETRY_ATTEMPT", "0") or 0)
+        file_id = sys.argv[1] if len(sys.argv) > 1 else ""
+        chat_id = sys.argv[2] if len(sys.argv) > 2 else ""
+        source_url = sys.argv[3] if len(sys.argv) > 3 else ""
+        job_id = os.environ.get("JOB_ID", "").strip()
+        start_page = max(0, int(os.environ.get("START_PAGE", "0") or 0))
+        token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
         if not chat_id and os.getenv("RECOVERY_JOB_ID"):
             chat_id = (load_checkpoint(os.environ["RECOVERY_JOB_ID"], "manifest.json") or {}).get("chat_id", "")
-        send_message(os.environ["TELEGRAM_BOT_TOKEN"], chat_id,
+        if retry_attempt < 3 and job_id and chat_id and token:
+            try:
+                send_message(token, chat_id, f"Validation issue on current batch. Retrying automatically ({retry_attempt + 1}/3).")
+                dispatch_next_batch(file_id, chat_id, source_url, job_id, start_page, retry_attempt + 1)
+                raise SystemExit(0)
+            except SystemExit:
+                raise
+            except Exception as retry_error:
+                print(f"Could not dispatch validation retry: {retry_error}", flush=True)
+        pages = ", ".join(map(str, sorted(error.issues)[:40]))
+        tail = " See the private GitHub Action log for the complete list." if len(error.issues) > 40 else ""
+        send_message(token, chat_id,
                      f"SelectionBook needs review on source page(s) {pages}.{tail}")
         raise SystemExit(1)
     except Exception as error:
