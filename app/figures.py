@@ -46,7 +46,7 @@ def normalize_svg(markup: str) -> str:
     if root.tag not in ("svg", f"{{{SVG}}}svg"):
         raise ValueError("invalid SVG root")
     allowed = {"svg", "g", "defs", "symbol", "use", "clipPath", "mask", "path", "rect", "circle",
-               "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc",
+               "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc", "image",
                "linearGradient", "radialGradient", "stop", "pattern"}
     for node in root.iter():
         tag = node.tag.rsplit("}", 1)[-1]
@@ -56,7 +56,9 @@ def normalize_svg(markup: str) -> str:
             local = key.rsplit("}", 1)[-1].lower()
             if local.startswith("on") or local == "base" or (
                 local in {"src", "href"} and not value.startswith("#")
-            ) or any(not re.fullmatch(r"#[\w.:-]+", ref.strip("'\" "))
+            ) or (local in {"src", "href"} and not (
+                value.startswith("#") or value.startswith("data:image/")
+            )) or any(not re.fullmatch(r"#[\w.:-]+", ref.strip("'\" "))
                      for ref in re.findall(r"url\s*\(([^)]*)\)", value, re.I)):
                 raise ValueError("SVG references external content")
     box = [float(v) for v in re.split(r"[\s,]+", root.get("viewBox", "").strip()) if v]
