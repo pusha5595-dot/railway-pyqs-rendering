@@ -400,9 +400,8 @@ def redraw_visuals(source: Path, data: dict):
 
 
 def redraw_scanned_figure(image, reference):
-    for attempt, (client, model) in enumerate(model_attempts()):
-        if attempt == 3:
-            break
+    # Try every configured account/model pair; one model's quota must not block failover.
+    for client, model in model_attempts():
         try:
             response = client.models.generate_content(
                 model=model, contents=[SVG_PROMPT, image],
