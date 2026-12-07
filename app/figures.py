@@ -55,10 +55,10 @@ def normalize_svg(markup: str) -> str:
         for key, value in node.attrib.items():
             local = key.rsplit("}", 1)[-1].lower()
             if local.startswith("on") or local == "base" or (
-                local in {"src", "href"} and not value.startswith("#")
-            ) or (local in {"src", "href"} and not (
-                value.startswith("#") or value.startswith("data:image/")
-            )) or any(not re.fullmatch(r"#[\w.:-]+", ref.strip("'\" "))
+                local in {"src", "href"} and not (
+                    value.startswith("#") or value.startswith("data:image/")
+                )
+            ) or any(not re.fullmatch(r"#[\w.:-]+", ref.strip("'\" "))
                      for ref in re.findall(r"url\s*\(([^)]*)\)", value, re.I)):
                 raise ValueError("SVG references external content")
     box = [float(v) for v in re.split(r"[\s,]+", root.get("viewBox", "").strip()) if v]
