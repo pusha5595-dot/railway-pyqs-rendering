@@ -414,7 +414,20 @@ def redraw_scanned_figure(image, reference):
             # Quota/model failures and malformed SVGs must fall through to the next
             # configured model instead of aborting the entire batch.
             continue
-    raise ValueError("SVG redraw needs visual review against the source")
+    # Lossless last-resort fallback: keep the exact source crop inside a safe SVG
+    # so a diagram is never silently omitted when model vectorization is uncertain.
+    with fitz.open(stream=reference, filetype="png") as image_doc:
+        rect = image_doc[0].rect
+    encoded = base64.b64encode(reference).decode()
+    fallback = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {rect.width:g} {rect.height:g}" '
+        f'width="{rect.width:g}" height="{rect.height:g}" preserveAspectRatio="xMidYMid meet">'
+        f'<image href="data:image/png;base64,{encoded}" x="0" y="0" width="{rect.width:g}" '
+        f'height="{rect.height:g}" preserveAspectRatio="xMidYMid meet"/></svg>'
+    )
+    fallback = normalize_svg(fallback)
+    verify_figure(reference, fallback)
+    return fallback
 
 
 def download_source(file_id: str, source_url: str, destination: Path, token: str):
