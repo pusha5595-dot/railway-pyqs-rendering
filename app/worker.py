@@ -200,8 +200,12 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
                             for visual in question.get("visuals", []):
                                 visual["page"] += page_offset
                         return candidate
-                except TruncatedChunk:
-                    raise
+                except TruncatedChunk as error:
+                    # A detailed page can exceed one model's output limit. Try the next
+                    # available model/key before marking the page for review.
+                    print(f"Gemini extract truncated: chunk={chunk_path.name} key_slot={key_slot} model={model}", flush=True)
+                    last_error = error
+                    continue
                 except Exception as error:
                     print(f"Gemini extract failed: chunk={chunk_path.name} key_slot={key_slot} model={model} error={type(error).__name__}: {error}", flush=True)
                     last_error = error
