@@ -178,7 +178,7 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
                             "Its last page may be continuation context. Read it for options, solutions and figures "
                             "belonging to earlier questions. Use the page where each question starts.",
                         ],
-                        config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=16384, http_options=MODEL_TIMEOUT),
+                        config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=32768, http_options=MODEL_TIMEOUT),
                     )
                     if any(getattr(item.finish_reason, "value", item.finish_reason) == "MAX_TOKENS"
                            for item in (response.candidates or [])):
