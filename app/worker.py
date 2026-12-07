@@ -562,6 +562,15 @@ def audit_batch(pdf_path, start, end, saved):
     return data
 
 
+def checkpoint_has_unique_ids(data: dict) -> bool:
+    """Return true only when a saved checkpoint can safely participate in assembly."""
+    questions = data.get("questions")
+    if not isinstance(questions, list) or not questions:
+        return False
+    identifiers = [q.get("source_id") for q in questions if isinstance(q, dict)]
+    return len(identifiers) == len(questions) and all(identifiers) and len(identifiers) == len(set(identifiers))
+
+
 def dispatch_next_batch(file_id: str, chat_id: str, source_url: str, job_id: str, start_page: int, retry_attempt: int = 0):
     repository, token, _ = github_context()
     response = httpx.post(
@@ -693,7 +702,14 @@ def main():
     batch_number = start_page // pages_per_run + 1
     total_batches = ceil(total_pages / pages_per_run)
     existing_batch = load_checkpoint(job_id, f"batch-{batch_number:04d}.json")
-    if existing_batch is None or existing_batch.get("verification_version") != 1 or existing_batch.get("review_issues"):
+    # A checkpoint written by an older worker may claim verification while containing
+    # duplicate/empty source IDs. Re-run the audit so IDs are deterministically repaired.
+    if (
+        existing_batch is None
+        or existing_batch.get("verification_version") != 1
+        or existing_batch.get("review_issues")
+        or not checkpoint_has_unique_ids(existing_batch)
+    ):
         data = audit_batch(pdf_path, start_page, end_page, existing_batch)
         save_checkpoint(job_id, f"batch-{batch_number:04d}.json", data)
     else:
@@ -729,9 +745,9 @@ def main():
         raise ReviewRequired(review)
     data = book_data or data
     data["questions"] = sorted(all_questions, key=lambda q: (q["source_page"], q["source_position"]))
-    identifiers = [q["source_id"] for q in data["questions"]]
+    identifiers = [q.get("source_id") for q in data.get("questions", [])]
     if not identifiers or len(identifiers) != len(set(identifiers)):
-        raise RuntimeError("Verified question IDs are empty or duplicated")
+        raise ReviewRequired({start_page + 1: ["question source IDs are empty or duplicated; batch will be re-verified"]})
     send_message(token, chat_id, f"Verified {len(identifiers)} questions. Building the final Hindi and English files.")
     restore_visuals(data, work / "assembled-assets")
     (work / "questions.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
