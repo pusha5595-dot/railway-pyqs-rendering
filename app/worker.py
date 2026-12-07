@@ -125,7 +125,7 @@ def available_models(client) -> list[str]:
             models.append(model.name.removeprefix("models/"))
     # `models.list()` also exposes image generators, research agents and Gemma models. They are
     # not interchangeable with a structured PDF extraction endpoint; trying them wastes quota.
-    excluded = ("image", "nano", "banana", "gemma", "research", "antigravity", "omni", "tts", "live", "gemini-2.5-flash-lite")
+    excluded = ("image", "nano", "banana", "gemma", "research", "antigravity", "omni", "tts", "live", "gemini-2.5")
     extraction_models = [name for name in models if "gemini" in name.lower() and "flash" in name.lower() and not any(term in name.lower() for term in excluded)]
     # Prefer the high-RPM Flash Lite text models. Other compatible Flash models remain fallbacks.
     return sorted(set(extraction_models), key=lambda name: ("flash-lite" not in name.lower(), name))
