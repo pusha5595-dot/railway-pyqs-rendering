@@ -170,15 +170,19 @@ def extract_chunk(keys: list[str], chunk_path: Path, page_offset: int, context_p
             for model in available_models(client):
                 try:
                     print(f"Gemini extract: chunk={chunk_path.name} round={round_number + 1} key_slot={key_slot} model={model}", flush=True)
-                    response = client.models.generate_content(
-                        model=model, contents=[
+                    contents = [uploaded, SYSTEM_PROMPT]
+                    if page_offset > 0:
+                        contents = [
                             "The first PDF is book/chapter context only; do not extract questions from it. Extract questions only from the second PDF.",
-                            context, uploaded, SYSTEM_PROMPT,
+                            context,
+                            *contents,
+                        ]
+                    contents.append(
                             f"Extract questions starting only on pages 1 through {targets} of the second PDF. "
                             "Its last page may be continuation context. Read it for options, solutions and figures "
-                            "belonging to earlier questions. Use the page where each question starts.",
-                        ],
-                        config=types.GenerateContentConfig(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=32768, http_options=MODEL_TIMEOUT),
+                            "belonging to earlier questions. Use the page where each question starts."
+                    )
+                    response = client.models.generate_content(response_mime_type="application/json", response_json_schema=SCHEMA, temperature=0, max_output_tokens=32768, http_options=MODEL_TIMEOUT),
                     )
                     if any(getattr(item.finish_reason, "value", item.finish_reason) == "MAX_TOKENS"
                            for item in (response.candidates or [])):
