@@ -1,6 +1,9 @@
 """Original scalable classroom illustrations. All coordinates are in a 1280x720 frame."""
 from math import sin,cos,pi,hypot
 from html import escape
+from pathlib import Path
+FACTS=[s.split('|') for s in Path(__file__).with_name('takeaways.txt').read_text().strip().splitlines()]
+if len(FACTS)!=30 or any(len(r)!=4 for r in FACTS):raise ValueError('Each scene requires 4 takeaways')
 ink='#09182b'; panel='#102944'; pale='#f0f6ff'; dim='#adc7dc'
 aqua='#5be3d3'; red='#ff8079'; blue='#72b7ff'; lime='#a4e879'; gold='#ffd078'; violet='#c0adff'
 palette=[lime,gold,blue,red]
@@ -97,9 +100,8 @@ def scene(kind,t,i,num,p):
             else:s+=tag(630,204,'H₂O vapour',aqua,165)+flow([(431,251),(622,239)],t,aqua)
     elif kind=='test':
         for j,x in enumerate([133,390,636]):
-            s+=oval(x,194,88,137,['#4fa55b','#d5c795','#d6bc8c'][j],pale,3)
+            s+=oval(x,194,88,137,['#4fa55b','#d5c795','#262957'][j],pale,3)
             s+=path(f'M{x-77},148 q45 -77 86 -15 t65 63 q-57 39 -125 15Z','none',0,['#e4d795','#ece0bb','#ddb877'][j])
-            if j==2:s+=path(f'M{x-70} 246q80 5 144 -28q-22 104 -79 107q-41 -5 -65 -79M{x-57} 100q62 -74 111 6q-56 -27 -111 -6','#22264f',1,'#262957')
             s+=path(f'M{x} 95v256',ink,2)+tag(x,395,['Variegated','Decolourised','Starch test'][j],palette[j],218)
         for x in (230,485):s+=flow([(x,200),(x+57,200)],t,gold,1)
         s+=dot(632,35+u*102,9,gold)
@@ -154,7 +156,12 @@ def scene(kind,t,i,num,p):
             lit=(num==11 and j==2 or num==12 and (i==0 or j==i-1))
             s+=group(flow([(380,238),(x,289),(x,327)],t,c,2)+block(x,373,h,d,c,216)+tag(x,298,['No O₂','Low O₂','With O₂'][j],c,125,17),alpha=1 if lit else .43)
     elif kind=='lung':
-        z=1-b if i==2 and num==14 else b
+        # Synchronise airflow with changes in thoracic volume.
+        z=b
+        exhale=sin(t*1.7)<0
+        if num==14 and i in (0,1,2):
+            exhale=(i==2)
+            z=(1+(-1 if not exhale else 1)*cos(pi*((t*.42)%1)))/2
         for d in [-1,1]:
             x=385+d*24
             s+=path(f'M{x} 140 C{x+d*64} 25 {x+d*(181+15*z)} 187 {x+d*(158+30*z)} {305+20*z} Q{x+d*149} {379+23*z} {x} 301Z','#ff9e96',4,'url(#tissue)')
@@ -162,7 +169,7 @@ def scene(kind,t,i,num,p):
                 X=x+d*(61+14*j);Y=169+j*29
                 s+=path(f'M385 134L{X} {Y}', '#f8d7be',7)+dot(X,Y,9+2*z,'#ffd1be')
             pts=[(385,25),(385,136),(x+74*d,239)]
-            s+=flow(pts[::-1] if num==14 and i==2 else pts,t,aqua,4,5)
+            s+=flow(pts[::-1] if exhale else pts,t,aqua,4,5)
         for j in range(6):s+=rect(367,43+j*14,36,7,dim,3)
         s+=path(f'M144 393Q385 {251+125*z} 626 393',gold,11)+tag(385,415,'Diaphragm',gold,188)
         s+=tag(202,48,'Trachea',aqua,146)+path('M277 48L359 48',aqua,2)+tag(623,111,'Bronchi',aqua,144)+path('M550 111L426 170',aqua,2)
@@ -282,8 +289,11 @@ def frame(row,t,i,p,showcase=False):
         active=j==i
         s+=rect(841,y,407,99,'#193c53' if active else '#10263d',19,col if active else '#203950',2)
         s+=dot(880,y+50,21,col if active else '#1e3b55')+text(880,y+57,str(j+1),20,ink if active else dim)
-        s+=text(919,y+59,heading,27,pale if active else dim,'start',limit=302)
-        if active:s+=rect(922,y+78,288*min(1,p),3,col,1)
+        show=active and (num!=29 or p>.38)
+        s+=text(919,y+(41 if show else 59),heading,27,pale if active else dim,'start',limit=302)
+        if show:
+            s+=group(text(919,y+74,FACTS[num-1][j],21,col,'start',500,303),alpha=min(1,p*15))
+        if active:s+=rect(922,y+89,288*min(1,p),3,col,1)
     s+=text(42,685,'LIFE PROCESSES    /    जैव प्रक्रम',19,pale,'start')
     for j in range(30):s+=rect(470+j*25.5,672,21,7,col if j<num else '#36546a',3)
     return root(1280,720,s)
