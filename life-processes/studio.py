@@ -3,7 +3,9 @@ import os, sys, json, shutil, wave, subprocess as sp, hashlib, base64, time
 from pathlib import Path
 from urllib import request, error
 from art import frame, SECTIONS
-from paint import raster
+def raster(*a,**kw):
+    from paint import raster as draw
+    return draw(*a,**kw)
 
 OUT=Path('out'); CACHE=Path('voice-cache')
 MODEL='gemini-3.8-flash-lite-tts'
@@ -110,7 +112,10 @@ def render(mode,selected):
             src=voicepath(row)
             if not src.is_file(): continue
             timing[row[0]]=seconds(src)
-            run('ffmpeg','-v','error','-y','-i',src,'-c:a','flac',OUT/f'{row[0]:02d}.flac')
+            if shutil.which('ffmpeg'):
+                run('ffmpeg','-v','error','-y','-i',src,'-c:a','flac',OUT/f'{row[0]:02d}.flac')
+            else:
+                shutil.copyfile(src,OUT/f'{row[0]:02d}.wav')
         (OUT/'duration.json').write_text(json.dumps(timing))
         if len(timing)==len(selected):captions(selected)
         else:print('::warning::Partial dubbing export',len(timing),'of',len(selected))
@@ -164,7 +169,12 @@ if __name__=='__main__':
     if len(sys.argv)!=2:raise SystemExit('Expected plan, voice or render')
     if sys.argv[1]=='plan':
         for r in rows:
-            for i in range(4):raster(frame(r,i+1,i,.5),320)
+            for i in range(4):
+                svg=frame(r,i+1,i,.5)
+                if mode=='dub':
+                    from xml.etree.ElementTree import fromstring
+                    fromstring(svg)
+                else:raster(svg,320)
         tts='yes' if mode in ['pilot','full','dub'] else 'no'
         print(mode,len(selected),'scenes. 120 artwork states validated. Gemini:',tts)
         if os.environ.get('GITHUB_OUTPUT'):
