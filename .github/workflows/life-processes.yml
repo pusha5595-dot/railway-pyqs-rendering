@@ -21,7 +21,11 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: life-processes
+      - name: Identify audio-only requests
+        id: kind
+        run: python3 -c 'import json; print("mode="+str(json.load(open("request.json"))["mode"]=="dub"))' >> "$GITHUB_OUTPUT"
       - name: Install renderer
+        if: steps.kind.outputs.mode != 'True'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core librsvg2-2
