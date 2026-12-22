@@ -1,0 +1,59 @@
+name: Life Processes • Hindi revision
+on:
+  push:
+    branches: ['lecture/life-processes-hi']
+    paths: ['life-processes/request.json']
+permissions:
+  contents: read
+concurrency:
+  group: ncert-life-processes-hi
+  cancel-in-progress: false
+defaults:
+  run:
+    working-directory: life-processes
+jobs:
+  studio:
+    if: github.ref == 'refs/heads/lecture/life-processes-hi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: life-processes
+      - name: Read request and validate chapter
+        id: plan
+        run: python3 studio.py plan
+      - name: Install renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core librsvg2-2
+      - name: Restore reusable narration
+        if: steps.plan.outputs.tts == 'yes'
+        uses: actions/cache/restore@v4
+        with:
+          path: life-processes/voice-cache
+          key: life-hi-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: life-hi-v1-
+      - name: Narrate approved scenes only
+        id: voice
+        if: steps.plan.outputs.tts == 'yes'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY_1 }}
+        run: python3 studio.py voice
+      - name: Preserve completed audio after a partial batch
+        if: always() && steps.plan.outputs.tts == 'yes' && hashFiles('life-processes/voice-cache/*.wav') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: life-processes/voice-cache
+          key: life-hi-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Draw diagrams, render motion and verify deliverables
+        run: python3 studio.py render
+      - name: Package the lecture
+        uses: actions/upload-artifact@v4
+        with:
+          name: life-processes-${{ steps.plan.outputs.mode }}-${{ github.run_id }}
+          path: life-processes/out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
