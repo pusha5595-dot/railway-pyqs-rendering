@@ -150,8 +150,7 @@ def render(mode,selected):
     if voiced:
         wavs=[]
         for row in selected:
-            count=row[2] if row[1]=="long" else 1
-        f=voicepath(row);speed=seconds(f)/59.82
+            f=voicepath(row);speed=seconds(f)/59.82
             w=Path(f'clip-{row[0]:02}.wav');wavs.append(w)
             run('ffmpeg','-v','error','-y','-i',f,'-af',f'atempo={speed:.7f},loudnorm=I=-16:TP=-1.5:LRA=10,apad,atrim=duration=60','-ac','1','-ar','48000',w)
         Path('clips.txt').write_text(''.join(f"file '{f.name}'\n" for f in wavs))
