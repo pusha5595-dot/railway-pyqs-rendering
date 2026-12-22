@@ -23,6 +23,7 @@
 | proof | 120 PNG फ़्रेम, माइंड मैप और पाठ | 0 |
 | pilot | चुना हुआ 1 मिनट, आवाज़ के साथ, 1080p | 1 |
 | silent | 30 मिनट का पूरा दृश्य क्रम, बिना आवाज़, 1080p | 0 |
+| dub | पहले से बन रहे वीडियो के लिए हर मिनट की अलग FLAC आवाज़ और समय की सूची | 30 |
 | full | 30 मिनट की फ़िल्म, आवाज़, SRT draft, chapters, चित्र और जाँच रिपोर्ट | 30 |
 
 पहले बिना API वाला परीक्षण करें।
@@ -62,7 +63,7 @@ python3 studio.py plan
 python3 studio.py render
 ```
 
-ये कमांड तभी सीधे चलाएँ जब request preview, proof या silent हो। `out/` हर render में फिर बनता है। पुराने outputs पहले सहेजें। pilot या full के लिए कोड चलाने वाले वातावरण में सुरक्षित तरीके से GEMINI_API_KEY उपलब्ध कराएँ और plan व render के बीच `python3 studio.py voice` चलाएँ। कभी भी GitHub Secrets को बाहर प्रिंट न करें। नेट न होने पर preview और proof इंस्टॉल हो चुके पैकेज के साथ भी चलते हैं।
+ये कमांड तभी सीधे चलाएँ जब request preview, proof या silent हो। `out/` हर render में फिर बनता है। पुराने outputs पहले सहेजें। pilot, dub या full के लिए कोड चलाने वाले वातावरण में सुरक्षित तरीके से GEMINI_API_KEY उपलब्ध कराएँ और plan व render के बीच `python3 studio.py voice` चलाएँ। कभी भी GitHub Secrets को बाहर प्रिंट न करें। नेट न होने पर preview और proof इंस्टॉल हो चुके पैकेज के साथ भी चलते हैं।
 
 ## स्रोत और अंतिम जाँच
 
