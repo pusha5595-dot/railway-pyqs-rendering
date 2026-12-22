@@ -40,7 +40,7 @@ def seconds(path):
         if not (32<duration<94) or w.getnchannels() not in [1,2] or w.getsampwidth()!=2:
             raise ValueError('Check voice duration or WAV format before rendering')
         return duration
-def narrate(selected):
+def narrate(selected,keep_partial=False):
     key=os.environ.get('GEMINI_API_KEY','')
     CACHE.mkdir(exist_ok=True)
     for row in selected:
@@ -55,7 +55,14 @@ def narrate(selected):
         try:
             with request.urlopen(req,timeout=160) as res:payload=json.load(res)
         except error.HTTPError as exc:
-            raise SystemExit(f'TTS HTTP {exc.code} on scene {row[0]}. Stopping without key rotation or retries.') from None
+            # Expose only the rate-limit classification and numeric retry hint.
+            import re
+            msg=exc.read(16384).decode('utf-8','ignore').lower()
+            granularity='day' if re.search('per.?day|daily|rpd|tokensperday',msg) else 'minute' if re.search('per.?minute|rpm|tpm',msg) else 'unknown'
+            wait=re.search(r'(?:retry in |retrydelay.{0,8})([0-9.]+)s',msg)
+            print('TTS HTTP',exc.code,'scene',row[0],'window',granularity,'retry seconds',wait.group(1) if wait else 'unspecified',flush=True)
+            if keep_partial and any(voicepath(r).exists() for r in selected):return
+            raise SystemExit('Voice request stopped') from None
         chunks=[c['data'] for step in payload.get('steps',[]) if step.get('type')=='model_output'
                 for c in step.get('content',[]) if c.get('type')=='audio' and c.get('data')]
         if not chunks:raise ValueError('No voice received for '+str(row[0]))
@@ -101,10 +108,12 @@ def render(mode,selected):
         timing={}
         for row in selected:
             src=voicepath(row)
+            if not src.is_file(): continue
             timing[row[0]]=seconds(src)
             run('ffmpeg','-v','error','-y','-i',src,'-c:a','flac',OUT/f'{row[0]:02d}.flac')
         (OUT/'duration.json').write_text(json.dumps(timing))
-        captions(selected)
+        if len(timing)==len(selected):captions(selected)
+        else:print('::warning::Partial dubbing export',len(timing),'of',len(selected))
         return
     proofs(mode=='proof')
     if mode=='proof':return
@@ -160,6 +169,6 @@ if __name__=='__main__':
         print(mode,len(selected),'scenes. 120 artwork states validated. Gemini:',tts)
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'],'a') as f:print(f'mode={mode}\ntts={tts}',file=f)
-    elif sys.argv[1]=='voice' and mode in ['pilot','full','dub']:narrate(selected)
+    elif sys.argv[1]=='voice' and mode in ['pilot','full','dub']:narrate(selected,mode=='dub')
     elif sys.argv[1]=='render':render(mode,selected)
     else:raise SystemExit('Unsupported action for this mode')
