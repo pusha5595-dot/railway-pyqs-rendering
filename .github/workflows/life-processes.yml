@@ -21,13 +21,13 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: life-processes
-      - name: Read request and validate chapter
-        id: plan
-        run: python3 studio.py plan
       - name: Install renderer
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core librsvg2-2
+      - name: Read request and validate chapter
+        id: plan
+        run: python3 studio.py plan
       - name: Restore reusable narration
         if: steps.plan.outputs.tts == 'yes'
         uses: actions/cache/restore@v4
