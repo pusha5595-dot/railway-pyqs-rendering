@@ -24,7 +24,7 @@ def config():
     r=json.loads(Path('request.json').read_text())
     mode=r['mode']; index=r.get('scene',1)
     if type(index)!=int or not 1<=index<=30: raise ValueError('Invalid scene')
-    if mode not in ('preview','proof','pilot','full','silent'):raise ValueError('Unknown mode')
+    if mode not in ('preview','proof','pilot','full','silent','dub'):raise ValueError('Unknown mode')
     if mode in ('full','pilot') and r.get('allow_gemini') is not True:raise ValueError('Narration needs explicit permission')
     if mode=='preview': ids=[1,3,15,19,26,30]
     elif mode=='pilot':ids=[index]
@@ -95,9 +95,20 @@ def proofs(full=False):
 def run(*args): sp.run([str(v) for v in args],check=True)
 def render(mode,selected):
     if OUT.exists():shutil.rmtree(OUT)
-    OUT.mkdir();proofs(mode=='proof')
+    OUT.mkdir()
+    if mode=='dub':
+        # Export lossless narration for parallel assembly with an existing visual render.
+        timing={}
+        for row in selected:
+            src=voicepath(row)
+            timing[row[0]]=seconds(src)
+            run('ffmpeg','-v','error','-y','-i',src,'-c:a','flac',OUT/f'{row[0]:02d}.flac')
+        (OUT/'duration.json').write_text(json.dumps(timing))
+        captions(selected)
+        return
+    proofs(mode=='proof')
     if mode=='proof':return
-    preview=mode=='preview'; voiced=mode in ('pilot','full')
+    preview=mode=='preview'; voiced=mode in ('pilot','full','dub')
     width=1280 if preview else 1920
     fps=24 if preview else 12; length=6 if preview else 60
     if voiced:
@@ -145,10 +156,10 @@ if __name__=='__main__':
     if sys.argv[1]=='plan':
         for r in rows:
             for i in range(4):raster(frame(r,i+1,i,.5),320)
-        tts='yes' if mode in ['pilot','full'] else 'no'
+        tts='yes' if mode in ['pilot','full','dub'] else 'no'
         print(mode,len(selected),'scenes. 120 artwork states validated. Gemini:',tts)
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'],'a') as f:print(f'mode={mode}\ntts={tts}',file=f)
-    elif sys.argv[1]=='voice' and mode in ['pilot','full']:narrate(selected)
+    elif sys.argv[1]=='voice' and mode in ['pilot','full','dub']:narrate(selected)
     elif sys.argv[1]=='render':render(mode,selected)
     else:raise SystemExit('Unsupported action for this mode')
