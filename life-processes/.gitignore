@@ -1,0 +1,5 @@
+out/
+voice-cache/
+clip-*.wav
+clips.txt
+__pycache__/
