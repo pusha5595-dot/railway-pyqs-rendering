@@ -25,7 +25,7 @@ def config():
     mode=r['mode']; index=r.get('scene',1)
     if type(index)!=int or not 1<=index<=30: raise ValueError('Invalid scene')
     if mode not in ('preview','proof','pilot','full','silent','dub'):raise ValueError('Unknown mode')
-    if mode in ('full','pilot') and r.get('allow_gemini') is not True:raise ValueError('Narration needs explicit permission')
+    if mode in ('full','pilot','dub') and r.get('allow_gemini') is not True:raise ValueError('Narration needs explicit permission')
     if mode=='preview': ids=[1,3,15,19,26,30]
     elif mode=='pilot':ids=[index]
     else: ids=list(range(1,31))
