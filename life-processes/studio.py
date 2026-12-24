@@ -28,6 +28,8 @@ def config():
     if type(index)!=int or not 1<=index<=30: raise ValueError('Invalid scene')
     if mode not in ('preview','proof','pilot','full','silent','dub'):raise ValueError('Unknown mode')
     if mode in ('full','pilot','dub') and r.get('allow_gemini') is not True:raise ValueError('Narration needs explicit permission')
+    if mode=='dub' and r.get('aman'):
+        return mode,[(i+1,'long',1,[('Speech',s)]) for i,s in enumerate(r['aman'])]
     if mode=='preview': ids=[1,3,15,19,26,30]
     elif mode=='pilot':ids=[index]
     else: ids=list(range(1,31))
@@ -44,8 +46,9 @@ def config():
 def model_for(row):
     return 'gemini-3.8-flash-tts' if row[1]=='long' else MODEL
 def script(row):return '\n\n'.join(b[1] for b in row[3])
+SPEAKER='Puck' if json.loads(Path('request.json').read_text()).get('aman') else 'Kore'
 def voicepath(row):
-    key=hashlib.sha256((model_for(row)+'|Kore|'+STYLE+'|'+script(row)).encode()).hexdigest()
+    key=hashlib.sha256((model_for(row)+'|'+SPEAKER+'|'+STYLE+'|'+script(row)).encode()).hexdigest()
     return CACHE/(key+'.wav')
 def seconds(path,count=1):
     with wave.open(str(path),'rb') as w:
@@ -63,7 +66,7 @@ def narrate(selected,keep_partial=False):
             seconds(f,count);print('Reused voice',row[0]);continue
         if not key:raise RuntimeError('GEMINI_API_KEY_1 missing. No API call made.')
         body={'model':model_for(row),'input':[{'type':'user_input','content':[{'type':'text','text':script(row),'annotations':[{'type':'speech_metadata','style':STYLE}]}]}],
-              'response_format':{'type':'audio'},'generation_config':{'speech_config':[{'voice':'Kore'}]}}
+              'response_format':{'type':'audio'},'generation_config':{'speech_config':[{'voice':SPEAKER}]}}
         req=request.Request('https://generativelanguage.googleapis.com/v1beta/interactions',
             data=json.dumps(body,ensure_ascii=False).encode(),headers={'x-goog-api-key':key,'Content-Type':'application/json'})
         try:
