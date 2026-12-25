@@ -14,7 +14,7 @@ def diagnosed(*a,**kw):
 voice.request.urlopen=diagnosed
 J=json.loads(Path('chapter.json').read_text())
 def cues():
- return [json.dumps((dict(voice.body(t),model="gemini-3.8-flash-lite-tts") if i in (72,79,80,82) else voice.body(t)),ensure_ascii=False,sort_keys=True).encode() for t in J['lines']]
+ return [json.dumps((dict(voice.body(t),model="gemini-3.8-flash-lite-tts") if i in (72,79,80,82) else voice.body(t)),ensure_ascii=False,sort_keys=True).encode() for i,t in enumerate(J['lines'])]
 voice.scenes=cues
 original=voice.fetch
 last={}
