@@ -307,9 +307,9 @@ def main():
  def timestamp(n):return str(round(n/12,4))
  startA=timestamp(sum(frames[:2]))
  stopA=timestamp(sum(frames[:2])+math.ceil(.68*frames[2]))
- filters=f"[1:v]format=rgba,crop=490:628:608:72,scale=-2:631[teacher];[0:v][teacher]overlay=70:271:enable='gte(t,{startA})*lt(t,{stopA})',fps=24,format=yuv420p[movie]"
+ filters=f"[1:v]format=rgba,crop=490:628:608:72,scale=-2:631[teacher];[0:v][teacher]overlay=70:271:enable='gte(t,{startA})*lt(t,{stopA})',fps=24,tpad=stop_mode=clone:stop_duration=0.25,trim=end_frame={total*2},format=yuv420p[movie]"
  dst=str(out/'Aman-RRB-GitHub.mp4')
- cmd=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','bgra','-s','1920x1080','-r','12','-i','-','-i','aman.webp','-i','speech.wav','-filter_complex',filters,'-map','[movie]','-map','2:a','-c:v','libx264','-threads','3','-preset','veryfast','-crf','17','-c:a','aac','-b:a','128k','-movflags','+faststart',dst]
+ cmd=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-pix_fmt','bgra','-s','1920x1080','-framerate','12','-i','-','-i','aman.webp','-i','speech.wav','-filter_complex',filters,'-map','[movie]','-map','2:a','-r','24','-c:v','libx264','-threads','3','-preset','veryfast','-crf','17','-c:a','aac','-b:a','128k','-movflags','+faststart',dst]
  with sp.Popen(cmd,stdin=sp.PIPE) as proc:
   pos=0
   for i,n in enumerate(frames):
@@ -322,6 +322,7 @@ def main():
  if proc.returncode:raise RuntimeError('FFmpeg failed')
  info=json.loads(sp.check_output(['ffprobe','-v','error','-show_streams','-of','json',dst]))['streams']
  v,a=info
+ print("Video check",v["width"],v["height"],v["nb_frames"],total*2,a["codec_name"],a["duration"],total/12,flush=True)
  if (v['width'],v['height'],int(v['nb_frames']),a['codec_name'])!=(1920,1080,total*2,'aac') or abs(float(a['duration'])-total/12)>.1: raise RuntimeError('Video verification failed')
  (out/'timing.json').write_text(json.dumps(dict(seconds=total/12,scene_frames_at_12fps=frames,source_pages=[359,356])))
  print('Verified Full HD',total/12,'seconds')
