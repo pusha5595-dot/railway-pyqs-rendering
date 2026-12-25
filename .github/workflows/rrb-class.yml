@@ -1,0 +1,64 @@
+name: RRB animated classroom
+on:
+  push:
+    branches: [lecture/life-processes-hi]
+    paths: [rrb-class/run.json]
+permissions:
+  contents: read
+concurrency:
+  group: rrb-lecture-production
+  cancel-in-progress: false
+jobs:
+  produce:
+    if: github.ref == 'refs/heads/lecture/life-processes-hi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: rrb-class
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            rrb-class
+            life-processes
+      - id: mode
+        run: python3 -c 'import json; x=json.load(open("run.json")); assert x["mode"] in ["voice","video"]; print("mode="+x["mode"])' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: rrb-class/voice-cache
+          key: rrb-puck-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rrb-puck-v1-
+      - name: Narrate missing lines
+        env:
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 }}
+          GEMINI_API_KEY_6: ${{ secrets.GEMINI_API_KEY_6 }}
+          GEMINI_API_KEY_7: ${{ secrets.GEMINI_API_KEY_7 }}
+          GEMINI_API_KEY_8: ${{ secrets.GEMINI_API_KEY_8 }}
+          GEMINI_API_KEY_9: ${{ secrets.GEMINI_API_KEY_9 }}
+          GEMINI_API_KEY_10: ${{ secrets.GEMINI_API_KEY_10 }}
+        run: python3 voice.py
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('rrb-class/voice-cache/*.wav') != ''
+        with:
+          path: rrb-class/voice-cache
+          key: rrb-puck-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Install and render Full HD
+        if: steps.mode.outputs.mode == 'video'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-core librsvg2-2 python3-numpy
+          base64 -d aman.b64 > aman.webp
+          /usr/bin/python3 render.py
+      - uses: actions/upload-artifact@v4
+        if: steps.mode.outputs.mode == 'video'
+        with:
+          name: RRB-Class-${{ github.run_id }}
+          path: rrb-class/out/
+          if-no-files-found: error
+          retention-days: 7
