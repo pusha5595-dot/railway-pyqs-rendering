@@ -1,0 +1,233 @@
+name: Generate Hindi TTS Voiceover
+
+"on":
+  workflow_dispatch:
+    inputs:
+      script:
+        description: "Verbatim text to synthesize"
+        required: true
+        type: string
+      voice:
+        description: "Gemini prebuilt voice name (e.g. Charon, Kore, Puck, Sadaltager)"
+        required: false
+        default: "Charon"
+        type: string
+      style:
+        description: "Speaking style direction (used as speech_metadata.style for Gemini 3.8 TTS)"
+        required: false
+        default: "Natural Indian Hindi science explainer narrator, clear and engaging, calm curious tone with crisp pauses between sentences"
+        type: string
+      model:
+        description: "auto, gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts, or gemini-2.5-flash-preview-tts"
+        required: false
+        default: "auto"
+        type: string
+      job_tag:
+        description: "Short identifier for the uploaded artifact name"
+        required: false
+        default: "voiceover"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Synthesize audio with Gemini TTS
+        env:
+          GEMINI_API_KEY_1: "${{ secrets.GEMINI_API_KEY_1 }}"
+          GEMINI_API_KEY_2: "${{ secrets.GEMINI_API_KEY_2 }}"
+          GEMINI_API_KEY_3: "${{ secrets.GEMINI_API_KEY_3 }}"
+          GEMINI_API_KEY_4: "${{ secrets.GEMINI_API_KEY_4 }}"
+          GEMINI_API_KEY_5: "${{ secrets.GEMINI_API_KEY_5 }}"
+          GEMINI_API_KEY_6: "${{ secrets.GEMINI_API_KEY_6 }}"
+          GEMINI_API_KEY_7: "${{ secrets.GEMINI_API_KEY_7 }}"
+          GEMINI_API_KEY_8: "${{ secrets.GEMINI_API_KEY_8 }}"
+          GEMINI_API_KEY_9: "${{ secrets.GEMINI_API_KEY_9 }}"
+          GEMINI_API_KEY_10: "${{ secrets.GEMINI_API_KEY_10 }}"
+          TTS_SCRIPT: "${{ inputs.script }}"
+          TTS_VOICE: "${{ inputs.voice }}"
+          TTS_STYLE: "${{ inputs.style }}"
+          TTS_MODEL: "${{ inputs.model }}"
+        run: |
+          python3 - <<'PY'
+          import base64
+          import io
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+          import wave
+          from pathlib import Path
+
+          out_dir = Path("tts_output")
+          out_dir.mkdir(exist_ok=True)
+
+          script = os.environ["TTS_SCRIPT"].strip()
+          voice = (os.environ.get("TTS_VOICE") or "Charon").strip()
+          style = (os.environ.get("TTS_STYLE") or "").strip()
+          requested_model = (os.environ.get("TTS_MODEL") or "auto").strip()
+
+          if not script:
+              raise SystemExit("Empty script input.")
+
+          keys = [
+              (i, os.environ[f"GEMINI_API_KEY_{i}"])
+              for i in range(1, 11)
+              if os.environ.get(f"GEMINI_API_KEY_{i}", "").strip()
+          ]
+          if not keys:
+              raise SystemExit("No GEMINI_API_KEY_1..10 secrets available.")
+
+          if requested_model == "auto":
+              models = [
+                  "gemini-3.8-flash-tts",
+                  "gemini-3.8-flash-lite-tts",
+                  "gemini-2.5-flash-preview-tts",
+              ]
+          else:
+              models = [requested_model]
+
+          def post_json(url, payload, api_key):
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers={
+                      "Content-Type": "application/json",
+                      "x-goog-api-key": api_key,
+                  },
+                  method="POST",
+              )
+              with urllib.request.urlopen(req, timeout=180) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          def call_interactions_tts(model, api_key):
+              content_item = {"type": "text", "text": script}
+              if style:
+                  content_item["annotations"] = [
+                      {"type": "speech_metadata", "style": style}
+                  ]
+              payload = {
+                  "model": model,
+                  "input": [{"type": "user_input", "content": [content_item]}],
+                  "response_format": {"type": "audio"},
+                  "generation_config": {"speech_config": [{"voice": voice}]},
+              }
+              data = post_json(
+                  "https://generativelanguage.googleapis.com/v1beta/interactions",
+                  payload,
+                  api_key,
+              )
+              audio_items = []
+              for step in data.get("steps", []):
+                  if step.get("type") == "model_output":
+                      for item in step.get("content", []):
+                          if item.get("type") == "audio" and item.get("data"):
+                              audio_items.append(item)
+              if not audio_items:
+                  raise ValueError("No audio content returned in interactions response.")
+              item = audio_items[-1]
+              return base64.b64decode(item["data"]), item.get("mime_type", "audio/wav")
+
+          def call_legacy_generate_tts(model, api_key):
+              text = f"{style}\n\n{script}" if style else script
+              payload = {
+                  "contents": [{"parts": [{"text": text}]}],
+                  "generationConfig": {
+                      "responseModalities": ["AUDIO"],
+                      "speechConfig": {
+                          "voiceConfig": {
+                              "prebuiltVoiceConfig": {"voiceName": voice}
+                          }
+                      },
+                  },
+              }
+              data = post_json(
+                  f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                  payload,
+                  api_key,
+              )
+              for cand in data.get("candidates", []):
+                  for part in cand.get("content", {}).get("parts", []):
+                      inline = part.get("inlineData") or part.get("inline_data")
+                      if inline and inline.get("data"):
+                          mime = inline.get("mimeType") or inline.get("mime_type") or "audio/L16;rate=24000"
+                          return base64.b64decode(inline["data"]), mime
+              raise ValueError("No inline audio returned in generateContent response.")
+
+          def to_wav_bytes(raw_bytes, mime_type):
+              if raw_bytes[:4] == b"RIFF":
+                  return raw_bytes
+              m = re.search(r"rate=(\d+)", mime_type or "", re.IGNORECASE)
+              rate = int(m.group(1)) if m else 24000
+              buf = io.BytesIO()
+              with wave.open(buf, "wb") as wf:
+                  wf.setnchannels(1)
+                  wf.setsampwidth(2)
+                  wf.setframerate(rate)
+                  wf.writeframes(raw_bytes)
+              return buf.getvalue()
+
+          def sanitize_error(err_text, api_key):
+              if api_key:
+                  err_text = err_text.replace(api_key, "<REDACTED>")
+              return err_text[:300].replace("\n", " ")
+
+          last_err = None
+          for model in models:
+              is_38 = model.startswith("gemini-3.8")
+              for slot, api_key in keys:
+                  try:
+                      if is_38:
+                          raw_audio, mime = call_interactions_tts(model, api_key)
+                      else:
+                          raw_audio, mime = call_legacy_generate_tts(model, api_key)
+                      wav_bytes = to_wav_bytes(raw_audio, mime)
+                      wav_path = out_dir / "voice.wav"
+                      wav_path.write_bytes(wav_bytes)
+                      with wave.open(str(wav_path), "rb") as wf:
+                          channels = wf.getnchannels()
+                          sample_rate = wf.getframerate()
+                          width = wf.getsampwidth()
+                          frames = wf.getnframes()
+                          duration = frames / sample_rate
+                      meta = {
+                          "model": model,
+                          "voice": voice,
+                          "key_slot": slot,
+                          "mime_type": mime,
+                          "channels": channels,
+                          "sample_rate": sample_rate,
+                          "sample_width_bytes": width,
+                          "duration_seconds": round(duration, 4),
+                          "size_bytes": len(wav_bytes),
+                      }
+                      (out_dir / "meta.json").write_text(
+                          json.dumps(meta, indent=2), encoding="utf-8"
+                      )
+                      print("SUCCESS:", json.dumps(meta))
+                      sys.exit(0)
+                  except urllib.error.HTTPError as e:
+                      body = e.read().decode("utf-8", errors="replace")
+                      msg = f"model={model} key=#{slot} HTTP {e.code}: {sanitize_error(body, api_key)}"
+                      print(msg, file=sys.stderr)
+                      last_err = msg
+                  except Exception as e:
+                      msg = f"model={model} key=#{slot} {type(e).__name__}: {sanitize_error(str(e), api_key)}"
+                      print(msg, file=sys.stderr)
+                      last_err = msg
+
+          raise SystemExit(f"All TTS attempts failed. Last error: {last_err}")
+          PY
+
+      - name: Upload generated voiceover
+        uses: actions/upload-artifact@v4
+        with:
+          name: "tts-${{ inputs.job_tag || 'voiceover' }}"
+          path: tts_output/
+          retention-days: 7
